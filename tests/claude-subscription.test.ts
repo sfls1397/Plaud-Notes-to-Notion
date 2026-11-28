@@ -210,6 +210,91 @@ process.stdin.on("end", () => {
     }
   });
 
+  function failingApi(respond: () => Response | Promise<Response>) {
+    const calls = { count: 0 };
+    const fetchImpl = (async () => {
+      calls.count++;
+      return respond();
+    }) as unknown as typeof fetch;
+    return { calls, fetchImpl };
+  }
+
+  for (const [name, respond] of [
+    ["the API refuses the account with a billing error", () => new Response(JSON.stringify({ error: { message: "Your credit balance is too low" } }), { status: 400 })],
+    ["the API key is rejected", () => new Response("{}", { status: 401 })],
+    ["the API is down", () => new Response("{}", { status: 503 })],
+    ["the API cannot be reached", () => { throw new TypeError("fetch failed"); }]
+  ] as Array<[string, () => Response]>) {
+    it(`when the subscription is at its plan limit and ${name}, notes wait without a labeling attempt, nothing is written unlabeled, and the subscription is tried again after 15 minutes`, async () => {
+      resetClaudeApiHold();
+      const limited = fakeClaude({ limit: true });
+      const api = failingApi(respond);
+      let clock = 20_000_000;
+      const lines: string[] = [];
+      const env = { HOME: os.homedir(), PATH: "/usr/bin:/bin", CLAUDE_SUBSCRIPTION_BIN: limited.bin };
+      const labeler = new ClaudeLabeler({ model: HAIKU, env, apiKey: "fixture-not-a-key", apiBaseUrl: "https://api.anthropic.com", fetchImpl: api.fetchImpl, now: () => clock, log: (line) => lines.push(line) });
+      try {
+        await expect(labeler.label(input)).rejects.toMatchObject({ name: "LlmError", usageLimit: true, planLimit: false });
+        expect(api.calls.count).toBe(1);
+        fs.rmSync(limited.record);
+        clock += CLAUDE_API_HOLD_MS - 1;
+        for (let i = 0; i < 8; i++) {
+          await expect(labeler.label(input)).rejects.toMatchObject({ name: "LlmError", usageLimit: true, planLimit: false });
+        }
+        expect(api.calls.count).toBe(1);
+        expect(fs.existsSync(limited.record)).toBe(false);
+        expect(lines.some((line) => /Claude API/.test(line) && /unavailable/.test(line))).toBe(true);
+        const back = fakeClaude({ participants: ["Dana - Acme"] });
+        env.CLAUDE_SUBSCRIPTION_BIN = back.bin;
+        clock += 2;
+        await expect(labeler.label(input)).resolves.toEqual({ participants: ["Dana - Acme"] });
+        expect(api.calls.count).toBe(1);
+      } finally {
+        resetClaudeApiHold();
+      }
+    });
+  }
+
+  it("the API answering once and then becoming unavailable inside the 15-minute window also makes notes wait, not spend an attempt", async () => {
+    resetClaudeApiHold();
+    const limited = fakeClaude({ limit: true });
+    let answers = 1;
+    const api = failingApi(() => answers-- > 0
+      ? new Response(JSON.stringify({ content: [{ type: "tool_use", id: "t", name: "plaud_labels", input: { participants: ["From The API"] } }] }))
+      : new Response("{}", { status: 402 }));
+    let clock = 30_000_000;
+    const env = { HOME: os.homedir(), PATH: "/usr/bin:/bin", CLAUDE_SUBSCRIPTION_BIN: limited.bin };
+    const labeler = new ClaudeLabeler({ model: HAIKU, env, apiKey: "fixture-not-a-key", apiBaseUrl: "https://api.anthropic.com", fetchImpl: api.fetchImpl, now: () => clock, log: () => {} });
+    try {
+      await expect(labeler.label(input)).resolves.toEqual({ participants: ["From The API"] });
+      clock += 60_000;
+      await expect(labeler.label(input)).rejects.toMatchObject({ name: "LlmError", usageLimit: true, planLimit: false });
+      await expect(labeler.label(input)).rejects.toMatchObject({ name: "LlmError", usageLimit: true, planLimit: false });
+      expect(api.calls.count).toBe(2);
+      clock += CLAUDE_API_HOLD_MS;
+      const back = fakeClaude({ participants: ["Dana - Acme"] });
+      env.CLAUDE_SUBSCRIPTION_BIN = back.bin;
+      await expect(labeler.label(input)).resolves.toEqual({ participants: ["Dana - Acme"] });
+    } finally {
+      resetClaudeApiHold();
+    }
+  });
+
+  it("an API failure that is about one recording (a malformed reply) stays an ordinary labeling failure and does not hold every note", async () => {
+    resetClaudeApiHold();
+    const limited = fakeClaude({ limit: true });
+    const api = failingApi(() => new Response(JSON.stringify({ content: [] }), { status: 200 }));
+    const env = { HOME: os.homedir(), PATH: "/usr/bin:/bin", CLAUDE_SUBSCRIPTION_BIN: limited.bin };
+    const labeler = new ClaudeLabeler({ model: HAIKU, env, apiKey: "fixture-not-a-key", apiBaseUrl: "https://api.anthropic.com", fetchImpl: api.fetchImpl, log: () => {} });
+    try {
+      await expect(labeler.label(input)).rejects.toMatchObject({ name: "LlmError", usageLimit: false });
+      await expect(labeler.label(input)).rejects.toMatchObject({ name: "LlmError", usageLimit: false });
+      expect(api.calls.count).toBe(2);
+    } finally {
+      resetClaudeApiHold();
+    }
+  });
+
   it("with no key, a limit holds every label for 15 minutes without spawning Claude Code, then tries the subscription again", async () => {
     resetClaudeApiHold();
     const limited = fakeClaude({ limit: true });

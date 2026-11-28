@@ -25,7 +25,8 @@ export class LlmError extends Error {
     message: string,
     readonly transient: boolean,
     readonly usageLimit = false,
-    readonly planLimit = false
+    readonly planLimit = false,
+    readonly apiUnavailable = false
   ) {
     super(message);
     this.name = "LlmError";
@@ -192,6 +193,14 @@ export class ClaudeSubscriptionLabeler implements Labeler {
   }
 }
 
+async function refusesBilling(res: Response): Promise<boolean> {
+  try {
+    return /credit balance|billing/i.test((await res.text()).slice(0, 4096));
+  } catch {
+    return false;
+  }
+}
+
 export class AnthropicLabeler implements Labeler {
   constructor(
     private readonly options: {
@@ -226,11 +235,12 @@ export class AnthropicLabeler implements Labeler {
         signal: AbortSignal.timeout(this.options.timeoutMs ?? 300_000)
       });
     } catch (err) {
-      throw new LlmError(`Anthropic request failed (${err instanceof Error ? err.name : "network"})`, true);
+      throw new LlmError(`Anthropic request failed (${err instanceof Error ? err.name : "network"})`, true, false, false, true);
     }
     if (!res.ok) {
       const transient = res.status === 429 || res.status >= 500 || res.status === 408;
-      throw new LlmError(`Anthropic HTTP ${res.status}`, transient);
+      const unavailable = transient || res.status === 401 || res.status === 402 || res.status === 403 || (res.status === 400 && (await refusesBilling(res)));
+      throw new LlmError(`Anthropic HTTP ${res.status}`, transient, false, false, unavailable);
     }
     const json = (await res.json()) as { content?: Array<{ type?: string; name?: string; input?: unknown }> };
     const call = (json.content || []).find((c) => c.type === "tool_use" && c.name === "plaud_labels");
@@ -264,9 +274,21 @@ export class ClaudeLabeler implements Labeler {
 
   private readonly log: (line: string) => void;
 
+  private async labelWithApi(api: AnthropicLabeler, input: LabelInput): Promise<RecordingLabels> {
+    try {
+      return await api.label(input);
+    } catch (apiError) {
+      if (!(apiError instanceof LlmError) || !apiError.apiUnavailable) throw apiError;
+      claudeApiUntil = 0;
+      claudeWaitUntil = this.now() + CLAUDE_API_HOLD_MS;
+      this.log(`Claude API unavailable (${apiError.message}) while the subscription is at its usage limit: notes wait, no labels for the next 15 minutes, then the subscription again.`);
+      throw new LlmError("Claude subscription at its usage limit and the Claude API is unavailable; waiting before the next try", true, true, false);
+    }
+  }
+
   async label(input: LabelInput): Promise<RecordingLabels> {
     if (this.api && this.now() < claudeApiUntil) {
-      return this.api.label(input);
+      return this.labelWithApi(this.api, input);
     }
     if (this.now() < claudeWaitUntil) {
       throw new LlmError("Claude subscription at its usage limit; waiting before the next try", true, true, false);
@@ -283,7 +305,7 @@ export class ClaudeLabeler implements Labeler {
       }
       claudeApiUntil = this.now() + CLAUDE_API_HOLD_MS;
       this.log("Claude subscription is at its usage limit: Claude API (same model) for the next 15 minutes, then the subscription again.");
-      return this.api.label(input);
+      return this.labelWithApi(this.api, input);
     }
   }
 }
