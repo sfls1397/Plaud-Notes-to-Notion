@@ -274,9 +274,21 @@ export class ClaudeLabeler implements Labeler {
 
   private readonly log: (line: string) => void;
 
+  private async labelWithApi(api: AnthropicLabeler, input: LabelInput): Promise<RecordingLabels> {
+    try {
+      return await api.label(input);
+    } catch (apiError) {
+      if (!(apiError instanceof LlmError) || !apiError.apiUnavailable) throw apiError;
+      claudeApiUntil = 0;
+      claudeWaitUntil = this.now() + CLAUDE_API_HOLD_MS;
+      this.log(`Claude API unavailable (${apiError.message}) while the subscription is at its usage limit: notes wait, no labels for the next 15 minutes, then the subscription again.`);
+      throw new LlmError("Claude subscription at its usage limit and the Claude API is unavailable; waiting before the next try", true, true, false);
+    }
+  }
+
   async label(input: LabelInput): Promise<RecordingLabels> {
     if (this.api && this.now() < claudeApiUntil) {
-      return this.api.label(input);
+      return this.labelWithApi(this.api, input);
     }
     if (this.now() < claudeWaitUntil) {
       throw new LlmError("Claude subscription at its usage limit; waiting before the next try", true, true, false);
@@ -293,15 +305,7 @@ export class ClaudeLabeler implements Labeler {
       }
       claudeApiUntil = this.now() + CLAUDE_API_HOLD_MS;
       this.log("Claude subscription is at its usage limit: Claude API (same model) for the next 15 minutes, then the subscription again.");
-      try {
-        return await this.api.label(input);
-      } catch (apiError) {
-        if (!(apiError instanceof LlmError) || !apiError.apiUnavailable) throw apiError;
-        claudeApiUntil = 0;
-        claudeWaitUntil = this.now() + CLAUDE_API_HOLD_MS;
-        this.log(`Claude API unavailable (${apiError.message}) while the subscription is at its usage limit: notes wait, no labels for the next 15 minutes, then the subscription again.`);
-        throw new LlmError("Claude subscription at its usage limit and the Claude API is unavailable; waiting before the next try", true, true, false);
-      }
+      return this.labelWithApi(this.api, input);
     }
   }
 }

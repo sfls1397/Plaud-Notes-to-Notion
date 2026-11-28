@@ -255,6 +255,31 @@ process.stdin.on("end", () => {
     });
   }
 
+  it("the API answering once and then becoming unavailable inside the 15-minute window also makes notes wait, not spend an attempt", async () => {
+    resetClaudeApiHold();
+    const limited = fakeClaude({ limit: true });
+    let answers = 1;
+    const api = failingApi(() => answers-- > 0
+      ? new Response(JSON.stringify({ content: [{ type: "tool_use", id: "t", name: "plaud_labels", input: { participants: ["From The API"] } }] }))
+      : new Response("{}", { status: 402 }));
+    let clock = 30_000_000;
+    const env = { HOME: os.homedir(), PATH: "/usr/bin:/bin", CLAUDE_SUBSCRIPTION_BIN: limited.bin };
+    const labeler = new ClaudeLabeler({ model: HAIKU, env, apiKey: "fixture-not-a-key", apiBaseUrl: "https://api.anthropic.com", fetchImpl: api.fetchImpl, now: () => clock, log: () => {} });
+    try {
+      await expect(labeler.label(input)).resolves.toEqual({ participants: ["From The API"] });
+      clock += 60_000;
+      await expect(labeler.label(input)).rejects.toMatchObject({ name: "LlmError", usageLimit: true, planLimit: false });
+      await expect(labeler.label(input)).rejects.toMatchObject({ name: "LlmError", usageLimit: true, planLimit: false });
+      expect(api.calls.count).toBe(2);
+      clock += CLAUDE_API_HOLD_MS;
+      const back = fakeClaude({ participants: ["Dana - Acme"] });
+      env.CLAUDE_SUBSCRIPTION_BIN = back.bin;
+      await expect(labeler.label(input)).resolves.toEqual({ participants: ["Dana - Acme"] });
+    } finally {
+      resetClaudeApiHold();
+    }
+  });
+
   it("an API failure that is about one recording (a malformed reply) stays an ordinary labeling failure and does not hold every note", async () => {
     resetClaudeApiHold();
     const limited = fakeClaude({ limit: true });
