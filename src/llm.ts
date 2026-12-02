@@ -1,7 +1,7 @@
 import { ClaudeSubscriptionError, claudeSubscription } from "./claude-subscription.js";
 import { isAnthropicModel, LLM_TRANSCRIPT_CHARS } from "./constants.js";
 import { launchModel } from "./model-version.js";
-import { serviceModel, ServiceModelError } from "./service-engine.js";
+import { claudeBilling, serviceModel, ServiceModelError, type ClaudeBilling } from "./service-engine.js";
 
 export interface RecordingLabels {
   participants: string[];
@@ -31,6 +31,27 @@ export class LlmError extends Error {
     super(message);
     this.name = "LlmError";
   }
+}
+
+export class LabelerPolicyHold extends LlmError {
+  constructor(message: string) {
+    super(message, true, true);
+    this.name = "LabelerPolicyHold";
+  }
+}
+
+export function billingGuard(built: ClaudeBilling, env: NodeJS.ProcessEnv): () => void {
+  return () => {
+    let current: ClaudeBilling;
+    try {
+      current = claudeBilling(env);
+    } catch {
+      throw new LabelerPolicyHold("Claude billing policy is unreadable or invalid; notes wait");
+    }
+    if (current !== built) {
+      throw new LabelerPolicyHold("Claude billing policy changed during the poll; notes wait for the next cycle");
+    }
+  };
 }
 
 const SCHEMA = {

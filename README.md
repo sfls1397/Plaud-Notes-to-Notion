@@ -182,11 +182,20 @@ Use the published package for deployment. Build from a checkout for development.
 plaud-notes-to-notion status                              # last poll / sync / write per profile
 plaud-notes-to-notion once --profile alex --dry-run        # show what would be written, write nothing (--deep: 30-day scan)
 plaud-notes-to-notion sync --profile alex --dry-run        # show Transcript fixes, change nothing (--full: 90-day reconcile)
+plaud-notes-to-notion replay --profile alex --from 2026-11-21T00:00:00-06:00 --to 2026-12-01T00:00:00-06:00 --dry-run   # a date-bounded catch-up, counts only
 plaud-notes-to-notion scrub --profile alex                 # find SSNs and card details in rows already in Notion
 plaud-notes-to-notion scrub --profile alex --apply         # remove them
 plaud-notes-to-notion logout --profile alex                # forget that profile's Plaud sign-in
 tail -f ~/Library/Logs/plaud-notes-to-notion.log
 ```
+
+## Replaying a date window
+
+`replay` writes the recordings Plaud made inside one window that the daemon never wrote, for example after an outage. `--from` and `--to` are both required, are ISO date-times with an offset (a bare date is refused), and cover `--from` up to but not including `--to`, at most 62 days. The window is checked against each recording's start time, so no recording outside it is read.
+
+It takes the same lock as the daemon, so it will not run while the daemon is running and exits with `{"outcome": "locked"}` without reading or writing anything. Drain the service first, as in Deploy, then run `replay`, then enable the service again. A recording the daemon already wrote, or the baseline marked as handled before the cutover, is counted and skipped, so a second run of the same window writes nothing. A Notion row at the same minute with the same title is reused, never doubled. A profile that never completed its baseline is refused with `{"outcome": "no-baseline"}`. `--dry-run` labels but writes no row and saves no state.
+
+The output is counts only (`listed`, `inWindow`, `alreadyHandled`, `checked`, `written`, `pending`, `errors`). No title, id, participant name or error text is printed or logged. It exits 1 if any recording failed or the run did not happen.
 
 ## Development
 
@@ -221,6 +230,6 @@ can restore removed data.
 
 ### Claude API billing on the Mini
 
-After installing this build, `claude-side --service-billing plaud api` selects the Messages API for Claude labels. The next ingest unit uses the configured model and existing profile or shared Anthropic key. The daemon reads the choice between units. `claude-side --service-billing plaud` reads the selection and the explicit `default` argument restores the ordinary billing policy.
+After installing this build, `claude-side --service-billing plaud api` selects the Messages API for Claude labels. The next ingest unit uses the configured model and existing profile or shared Anthropic key. The daemon reads the choice between units and checks it again before every label, so a change partway through a poll holds the remaining notes for the next cycle with no label sent and no labeling attempt spent. `claude-side --service-billing plaud` reads the selection and the explicit `default` argument restores the ordinary billing policy.
 
 The service also accepts a subscription-only setting: the file `~/.toolbox/claude-service-billing-plaud` holds exactly `claude-subscription-only` and a newline, owner-only (mode 0600). Labels then use the Claude subscription only. No Anthropic key is read, the Claude API is never called, and a subscription usage limit holds labeling instead of falling back to a paid call. Any other content, such as a free-text note, is refused as an invalid policy, so ingest stops visibly rather than guessing.

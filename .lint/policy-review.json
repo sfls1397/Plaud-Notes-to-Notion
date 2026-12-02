@@ -1,0 +1,5 @@
+{
+  "before": "86cd0eb2195d990caa481f59cf1d33497b3b450e3c0e223d8e482d683a0e9eaf",
+  "after": "2ce230c1a0552a4167c52e5e2754ce3c3ac7b8951ff03ada7b0c0b2fb6123115",
+  "reason": "The only policy file changed is .lint/package.json: the ESLint pin moves from 10.14.0 to 10.16.0, which drops the vulnerable minimatch 10.2.6 that npm audit flagged in the lint toolchain; no rule, config or allowed-comment list changes and the findings counts are unchanged."
+}

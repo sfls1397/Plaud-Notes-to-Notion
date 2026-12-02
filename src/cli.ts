@@ -6,10 +6,12 @@ import { runDaemon } from "./daemon.js";
 import { runIngest } from "./ingest.js";
 import { describeModel } from "./model-version.js";
 import { createLogger } from "./log.js";
-import { getConfigPath, getLogFilePath } from "./paths.js";
+import { createJobLock } from "./lock.js";
+import { getConfigPath, getLockFilePath, getLogFilePath } from "./paths.js";
 import { runPlaudLogin } from "./plaud/login.js";
 import { createAuthSession } from "./plaud/session.js";
 import { safeErrorMessage } from "./redact.js";
+import { parseReplayWindow, runLockedReplay } from "./replay.js";
 import { anthropicFallbackKey, anthropicKey, buildProfileRuntime, llmKey, readStatus, requireClaudeCode } from "./runtime.js";
 import { createSecretStore, readSecret, type SecretStore } from "./secrets.js";
 import { loadState, saveState } from "./state.js";
@@ -21,6 +23,7 @@ const USAGE = `${PACKAGE_NAME} ${PACKAGE_VERSION}
 Usage:
   ${PACKAGE_NAME} run                                  Daemon (LaunchAgent): ingest + sync for enabled profiles
   ${PACKAGE_NAME} once   --profile <p> [--dry-run] [--deep]   One ingest cycle
+  ${PACKAGE_NAME} replay --profile <p> --from <iso> --to <iso> [--dry-run]   Write the recordings made in that window that are missing, counts only
   ${PACKAGE_NAME} sync   --profile <p> [--dry-run] [--full]   One Summary→Transcript sync cycle
   ${PACKAGE_NAME} login  --profile <p> [--no-browser]  Plaud sign-in for that profile's Plaud account
   ${PACKAGE_NAME} logout --profile <p>
@@ -188,6 +191,36 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
       );
       console.log(JSON.stringify(r, null, 2));
       return r.errors.length ? 1 : 0;
+    }
+
+    case "replay": {
+      const name = requireProfile(argv);
+      const window = parseReplayWindow(option(argv, "--from"), option(argv, "--to"));
+      const config = loadConfig();
+      const profile = getProfile(config, name);
+      const dryRun = flag(argv, "--dry-run");
+      const outcome = await runLockedReplay({
+        lock: createJobLock({ lockFile: getLockFilePath(), log: () => undefined }),
+        window,
+        build: async () => {
+          const rt = await buildProfileRuntime({ name, profile, config, store, needPlaud: true, needLabeler: true });
+          const state = loadState(name);
+          return {
+            profile: name,
+            owner: profile.owner,
+            startAfter: new Date(profile.startAfter),
+            plaud: rt.plaud,
+            notion: rt.notion,
+            labeler: rt.labeler,
+            state,
+            save: () => (dryRun ? undefined : saveState(name, state)),
+            log: () => undefined,
+            dryRun
+          };
+        }
+      });
+      console.log(JSON.stringify(outcome, null, 2));
+      return outcome.outcome === "ran" && outcome.errors === 0 ? 0 : 1;
     }
 
     case "sync": {
