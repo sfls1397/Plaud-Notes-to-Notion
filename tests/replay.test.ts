@@ -139,6 +139,18 @@ describe("runReplay", () => {
     expect(d.notion.rows).toHaveLength(0);
   });
 
+  it("refuses a window that starts before the profile's startAfter or before the 45 days its state is kept, so no handled recording can be forgotten", async () => {
+    const d = deps({ now: () => new Date("2026-12-02T00:00:00Z"), startAfter: new Date("2026-11-22T00:00:00Z") });
+    d.plaud.add({ id: "one", ...at("2026-11-25T12:00") });
+    expect(await runReplay(d, parseReplayWindow(FROM, TO))).toEqual({ outcome: "window-too-old" });
+    const late = deps({ now: () => new Date("2027-01-20T00:00:00Z") });
+    late.plaud.add({ id: "one", ...at("2026-11-25T12:00") });
+    expect(await runReplay(late, parseReplayWindow(FROM, TO))).toEqual({ outcome: "window-too-old" });
+    expect(d.plaud.listCalls).toEqual([]);
+    expect(late.plaud.listCalls).toEqual([]);
+    expect(d.notion.rows).toHaveLength(0);
+  });
+
   it("refuses a profile that never ran its baseline, so the cutover is not replayed", async () => {
     const d = deps({ state: emptyState() });
     d.plaud.add({ id: "one", ...at("2026-11-25T12:00") });

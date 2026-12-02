@@ -1,3 +1,4 @@
+import { STATE_KEEP_DAYS } from "./constants.js";
 import { processFiles, type IngestDeps, type IngestResult } from "./ingest.js";
 import type { JobLock } from "./lock.js";
 import type { PlaudFileListing } from "./plaud/client.js";
@@ -15,6 +16,7 @@ export interface ReplayWindow {
 export type ReplayOutcome =
   | { outcome: "locked" }
   | { outcome: "no-baseline" }
+  | { outcome: "window-too-old" }
   | {
       outcome: "ran";
       window: { from: string; to: string };
@@ -72,6 +74,11 @@ async function listWindow(deps: IngestDeps, window: ReplayWindow): Promise<{ lis
 export async function runReplay(deps: IngestDeps, window: ReplayWindow): Promise<ReplayOutcome> {
   if (!deps.state.baselineAt) {
     return { outcome: "no-baseline" };
+  }
+  const now = (deps.now || (() => new Date()))();
+  const oldest = Math.max(deps.startAfter.getTime(), now.getTime() - STATE_KEEP_DAYS * 86_400_000);
+  if (window.from.getTime() < oldest) {
+    return { outcome: "window-too-old" };
   }
   const { listed, inWindow } = await listWindow(deps, window);
   const todo = inWindow

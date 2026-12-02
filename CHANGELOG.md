@@ -3,7 +3,7 @@
 ## 1.2.14
 
 - Check the Claude billing policy again before every label, not once per poll. A policy that changes partway through a poll (for example to subscription-only) now holds the rest of that poll's notes with no label sent, no Claude API request and no labeling attempt spent, and the daemon rebuilds on its next cycle. An unreadable or invalid policy file holds the notes the same way instead of counting attempts. Transcript sync is unaffected.
-- Add `replay --profile <p> --from <iso> --to <iso> [--dry-run]`: a strictly date-bounded catch-up that takes the daemon lock, keeps the stable-ID and same-minute title checks so nothing is written twice, and prints only counts. See "Replaying a date window" in the README.
+- Add `replay --profile <p> --from <iso> --to <iso> [--dry-run]`: a strictly date-bounded catch-up that takes the daemon lock, keeps the stable-ID and same-minute title checks so nothing is written twice, prints only counts, and refuses a window older than the profile's `startAfter` or 45 days. See "Replaying a date window" in the README.
 - Update the pinned lint tool ESLint to 10.16.0, which removes the moderate minimatch audit findings from the lint toolchain.
 
 ## 1.2.13
