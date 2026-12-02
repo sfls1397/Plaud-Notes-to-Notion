@@ -7,7 +7,7 @@ import {
   meetingTitle,
   recordedMinute
 } from "./format.js";
-import { LlmError, type Labeler } from "./llm.js";
+import { LabelerPolicyHold, LlmError, type Labeler } from "./llm.js";
 import { ModelResolveError } from "./model-version.js";
 import type { NotionRow, NotionStore, RowType } from "./notion.js";
 import type { PlaudClient, PlaudFileListing, PlaudRecording } from "./plaud/client.js";
@@ -24,6 +24,7 @@ export interface IngestDeps {
   plaud: PlaudClient;
   notion: NotionStore;
   labeler: Labeler;
+  beforeLabel?: () => void;
   state: ProfileState;
   save: () => void;
   log: (msg: string) => void;
@@ -156,6 +157,7 @@ async function processOne(deps: IngestDeps, file: PlaudFileListing, st: FileStat
   if (!st.title) {
     const notionSchema = await deps.notion.schema();
     try {
+      deps.beforeLabel?.();
       const labels = await deps.labeler.label({
         owner: deps.owner,
         plaudTitle: prepared.plaudTitle,
@@ -168,7 +170,9 @@ async function processOne(deps: IngestDeps, file: PlaudFileListing, st: FileStat
     } catch (err) {
       st.lastError = safeErrorMessage(err);
       if (err instanceof LlmError && err.usageLimit) {
-        deps.log(`[${deps.profile}] Claude subscription at its usage limit; "${prepared.plaudTitle}" waits for it`);
+        deps.log(err instanceof LabelerPolicyHold
+          ? `[${deps.profile}] ${err.message}; "${prepared.plaudTitle}" waits`
+          : `[${deps.profile}] Claude subscription at its usage limit; "${prepared.plaudTitle}" waits for it`);
         result.pending++;
         return "limit";
       }
@@ -235,13 +239,8 @@ async function processOne(deps: IngestDeps, file: PlaudFileListing, st: FileStat
   deps.log(`[${deps.profile}] wrote "${title}" (Recorded ${prepared.recorded}, participants ${JSON.stringify(participants)})`);
 }
 
-export async function runIngest(deps: IngestDeps, options: { deep?: boolean } = {}): Promise<IngestResult> {
+export async function processFiles(deps: IngestDeps, files: PlaudFileListing[], result: IngestResult): Promise<void> {
   const now = (deps.now || (() => new Date()))();
-  const result: IngestResult = { checked: 0, written: [], pending: 0, errors: [] };
-  if (!deps.state.baselineAt) {
-    await runBaseline(deps);
-  }
-  const files = await candidates(deps, options.deep === true);
   for (const [index, file] of files.entries()) {
     result.checked++;
     const st = (deps.state.files[file.id] ||= { status: "pending", firstSeen: now.toISOString(), llmAttempts: 0 });
@@ -261,5 +260,13 @@ export async function runIngest(deps: IngestDeps, options: { deep?: boolean } = 
       }
     }
   }
+}
+
+export async function runIngest(deps: IngestDeps, options: { deep?: boolean } = {}): Promise<IngestResult> {
+  const result: IngestResult = { checked: 0, written: [], pending: 0, errors: [] };
+  if (!deps.state.baselineAt) {
+    await runBaseline(deps);
+  }
+  await processFiles(deps, await candidates(deps, options.deep === true), result);
   return result;
 }

@@ -78,6 +78,11 @@ export function claudeBilling(env: NodeJS.ProcessEnv): ClaudeBilling {
   }
 }
 
+export function selectionBilling(selection: ServiceSelection): ClaudeBilling {
+  if (selection.claudeApi) return "api";
+  return selection.subscriptionOnly ? "subscription-only" : "default";
+}
+
 export function labelerSelection(model: string, env: NodeJS.ProcessEnv = process.env): ServiceSelection {
   const selection = serviceSelection(env);
   if (selection.engine !== "claude" || !isAnthropicModel(model)) return selection;

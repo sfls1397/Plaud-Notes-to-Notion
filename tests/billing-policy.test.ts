@@ -3,10 +3,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { parseConfig } from "../src/config.js";
-import { ClaudeLabeler } from "../src/llm.js";
+import { runIngest } from "../src/ingest.js";
+import { billingGuard, ClaudeLabeler, resetClaudeApiHold } from "../src/llm.js";
 import { buildProfileRuntime } from "../src/runtime.js";
 import { MemorySecretStore } from "../src/secrets.js";
 import { labelerSelection } from "../src/service-engine.js";
+import { emptyState } from "../src/state.js";
+import { FakeNotion, FakePlaud } from "./fakes.js";
 
 const HOLD = "hold: Claude billing pending included-usage-only route";
 const INPUT = { owner: "Alex Example", plaudTitle: "t", summaryMarkdown: "s", transcriptText: "x", knownParticipants: [] };
@@ -113,5 +116,37 @@ describe("the Plaud Claude billing setting", () => {
     const claude = fakeClaude(h.root, false);
     await expect(runtimeFor({ ...h.env, ...claude.env }, { anthropic: "fixture-not-a-key" })).rejects.toThrow(/billing policy is invalid/);
     expect(claude.ran()).toEqual([]);
+  });
+
+  it("a labeler built under the default route sends no further Claude API request once the policy reads subscription-only partway through a poll", async () => {
+    resetClaudeApiHold();
+    const h = home();
+    const claude = fakeClaude(h.root, true);
+    const env = { ...h.env, ...claude.env };
+    const fetchSpy = vi.fn(async () => {
+      fs.writeFileSync(h.file, "claude-subscription-only\n", { mode: 0o600 });
+      return new Response(JSON.stringify({ content: [{ type: "tool_use", name: "plaud_labels", input: { participants: ["Dana"] } }] }), { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchSpy);
+    try {
+      const runtime = await runtimeFor(env, { anthropic: "fixture-not-a-key" });
+      const plaud = new FakePlaud();
+      const notion = new FakeNotion();
+      for (const id of ["one", "two", "three"]) plaud.add({ id, name: `09-26 Budget Review ${id}`, startAt: new Date(`2026-09-26T14:${id.length}0:10Z`) });
+      const state = { ...emptyState(), baselineAt: "2026-09-26T00:00:00Z" };
+      const ingest = (guard: boolean) => runIngest({ profile: "p", owner: "Alex Example", startAfter: new Date("2026-09-26T00:00:00Z"), plaud, notion,
+        labeler: runtime.labeler, beforeLabel: guard ? billingGuard("default", env) : undefined, state, save: () => undefined, log: () => undefined,
+        now: () => new Date("2026-09-26T15:01:00Z") });
+      const poll = await ingest(true);
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(poll.written).toHaveLength(1);
+      expect(poll.pending).toBe(2);
+      expect(poll.errors).toEqual([]);
+      expect(Object.values(state.files).filter((f) => f.status === "pending").every((f) => f.llmAttempts === 0)).toBe(true);
+      await ingest(false);
+      expect(fetchSpy).toHaveBeenCalledTimes(3);
+    } finally {
+      resetClaudeApiHold();
+    }
   });
 });

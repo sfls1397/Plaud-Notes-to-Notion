@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { LLM_MAX_ATTEMPTS } from "../src/constants.js";
 import { runIngest, type IngestDeps } from "../src/ingest.js";
-import { LlmError } from "../src/llm.js";
+import { LabelerPolicyHold, LlmError } from "../src/llm.js";
 import { emptyState, type ProfileState } from "../src/state.js";
 import { CARD_NUMBER_REPLACEMENT } from "../src/card.js";
 import { SSN_REPLACEMENT } from "../src/ssn.js";
@@ -205,6 +205,34 @@ describe("runIngest", () => {
     d.labeler.label = FakeLabeler.prototype.label.bind(d.labeler);
     const next = await runIngest(d);
     expect(next.written).toHaveLength(3);
+  });
+
+  it("a policy hold before a label ends the cycle with every note pending and no label or attempt spent", async () => {
+    const holds: string[] = [];
+    const d = deps({ beforeLabel: () => { holds.push("checked"); throw new LabelerPolicyHold("Claude billing policy changed during the poll; notes wait for the next cycle"); } });
+    for (const id of ["of_1", "of_2"]) d.plaud.add({ id, name: `09-26 Budget Review ${id}` });
+    const r = await runIngest(d);
+    expect(holds).toEqual(["checked"]);
+    expect(d.labeler.calls).toHaveLength(0);
+    expect(r.pending).toBe(2);
+    expect(r.errors).toEqual([]);
+    expect(Object.values(d.state.files).every((f) => f.status === "pending" && f.llmAttempts === 0)).toBe(true);
+    expect(d.logs.join("\n")).toMatch(/billing policy changed during the poll/);
+    expect(d.logs.join("\n")).not.toMatch(/usage limit/);
+    expect(d.notion.rows).toHaveLength(0);
+    d.beforeLabel = () => undefined;
+    expect((await runIngest(d)).written).toHaveLength(2);
+  });
+
+  it("checks the policy before each label, not once per poll", async () => {
+    let checks = 0;
+    const d = deps({ beforeLabel: () => { checks++; if (checks === 2) throw new LabelerPolicyHold("changed"); } });
+    for (const id of ["of_1", "of_2", "of_3"]) d.plaud.add({ id, name: `09-26 Budget Review ${id}` });
+    const r = await runIngest(d);
+    expect(checks).toBe(2);
+    expect(d.labeler.calls).toHaveLength(1);
+    expect(r.written).toHaveLength(1);
+    expect(r.pending).toBe(2);
   });
 
   it("dry run writes nothing", async () => {

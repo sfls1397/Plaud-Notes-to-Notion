@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.14
+
+- Check the Claude billing policy again before every label, not once per poll. A policy that changes partway through a poll (for example to subscription-only) now holds the rest of that poll's notes with no label sent, no Claude API request and no labeling attempt spent, and the daemon rebuilds on its next cycle. An unreadable or invalid policy file holds the notes the same way instead of counting attempts. Transcript sync is unaffected.
+- Add `replay --profile <p> --from <iso> --to <iso> [--dry-run]`: a strictly date-bounded catch-up that takes the daemon lock, keeps the stable-ID and same-minute title checks so nothing is written twice, prints only counts, and refuses a window older than the profile's `startAfter` or 45 days. See "Replaying a date window" in the README.
+- Update the pinned lint tool ESLint to 10.16.0, which removes the moderate minimatch audit findings from the lint toolchain.
+
 ## 1.2.13
 
 - When the subscription is at its plan limit and the Claude API fallback is itself unavailable (billing refusal, rejected key, outage or unreachable), notes now wait without spending a labeling attempt and are never written without participants. Labeling holds for 15 minutes, then the subscription is tried again, and the API is tried only if the subscription is still at its limit. A reply problem with one recording stays an ordinary labeling failure. Before this, six failed polls (about 90 seconds) wrote recordings with no participants.
