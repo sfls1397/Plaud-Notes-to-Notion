@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import { loadConfig, type AppConfig } from "./config.js";
-import { isAnthropicModel, relogin, RELLOGIN_NOTION } from "./constants.js";
+import { relogin, RELLOGIN_NOTION } from "./constants.js";
 import { runIngest } from "./ingest.js";
 import { createJobLock } from "./lock.js";
 import type { Logger } from "./log.js";
@@ -12,8 +12,8 @@ import { buildProfileRuntime, notifyMac, readStatus, SetupError, updateStatus, t
 import type { SecretStore } from "./secrets.js";
 import { loadState, pruneState, saveState } from "./state.js";
 import { runDeletionSync, runSync } from "./sync.js";
-import { billingGuard } from "./llm.js";
-import { labelerSelection, selectionBilling } from "./service-engine.js";
+import { labelerGuard } from "./llm.js";
+import { labelerSelection } from "./service-engine.js";
 
 const DEEP_SCAN_EVERY_MS = 10 * 60_000;
 const ALERT_EVERY_MS = 6 * 3_600_000;
@@ -121,7 +121,6 @@ export async function runDaemon(options: {
         }
         ingestReady = false;
       }
-      const builtBilling = selection && selection.engine === "claude" && isAnthropicModel(config.llmModel) ? selectionBilling(selection) : undefined;
       const selectionKey = selection ? `${selection.engine}:${selection.generation}:${selection.claudeApi === true}:${selection.subscriptionOnly === true}` : "sync-only";
       if (ingestReady && t.selectionGeneration !== selectionKey) {
         t.runtime = undefined;
@@ -172,7 +171,7 @@ export async function runDaemon(options: {
               plaud: rt.plaud,
               notion: rt.notion,
               labeler: rt.labeler,
-              beforeLabel: builtBilling === undefined ? undefined : billingGuard(builtBilling, env),
+              beforeLabel: labelerGuard(config.llmModel, selection, env),
               state,
               save,
               log: plog
