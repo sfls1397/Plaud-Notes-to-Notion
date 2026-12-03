@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.15
+
+- `once` and `replay` now check the Claude billing policy before every label, the same check the daemon makes, and hold the rest of the run with no label sent when the policy changes or becomes unreadable. Before this, a change to subscription-only partway through a one-off run could still reach the Claude API. The labeler is built and guarded from the same policy reading, so a change between building and the first label is also held.
+- `replay` refuses a profile that is disabled or has ingest off with `{"outcome": "profile-off"}` before it takes the daemon lock or builds anything.
+
 ## 1.2.14
 
 - Check the Claude billing policy again before every label, not once per poll. A policy that changes partway through a poll (for example to subscription-only) now holds the rest of that poll's notes with no label sent, no Claude API request and no labeling attempt spent, and the daemon rebuilds on its next cycle. An unreadable or invalid policy file holds the notes the same way instead of counting attempts. Transcript sync is unaffected.

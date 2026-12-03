@@ -1,7 +1,7 @@
 import { ClaudeSubscriptionError, claudeSubscription } from "./claude-subscription.js";
 import { isAnthropicModel, LLM_TRANSCRIPT_CHARS } from "./constants.js";
 import { launchModel } from "./model-version.js";
-import { claudeBilling, serviceModel, ServiceModelError, type ClaudeBilling } from "./service-engine.js";
+import { claudeBilling, selectionBilling, serviceModel, ServiceModelError, type ClaudeBilling, type ServiceSelection } from "./service-engine.js";
 
 export interface RecordingLabels {
   participants: string[];
@@ -52,6 +52,11 @@ export function billingGuard(built: ClaudeBilling, env: NodeJS.ProcessEnv): () =
       throw new LabelerPolicyHold("Claude billing policy changed during the poll; notes wait for the next cycle");
     }
   };
+}
+
+export function labelerGuard(model: string, selection: ServiceSelection | undefined, env: NodeJS.ProcessEnv): (() => void) | undefined {
+  if (!selection || selection.engine !== "claude" || !isAnthropicModel(model)) return undefined;
+  return billingGuard(selectionBilling(selection), env);
 }
 
 const SCHEMA = {

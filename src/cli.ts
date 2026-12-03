@@ -6,6 +6,7 @@ import { runDaemon } from "./daemon.js";
 import { runIngest } from "./ingest.js";
 import { describeModel } from "./model-version.js";
 import { createLogger } from "./log.js";
+import { labelerGuard } from "./llm.js";
 import { createJobLock } from "./lock.js";
 import { getConfigPath, getLockFilePath, getLogFilePath } from "./paths.js";
 import { runPlaudLogin } from "./plaud/login.js";
@@ -172,7 +173,8 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
       const config = loadConfig();
       const profile = getProfile(config, name);
       const dryRun = flag(argv, "--dry-run");
-      const rt = await buildProfileRuntime({ name, profile, config, store, needPlaud: true, needLabeler: true });
+      const selection = labelerSelection(config.llmModel);
+      const rt = await buildProfileRuntime({ name, profile, config, store, needPlaud: true, needLabeler: true, selection });
       const state = loadState(name);
       const r = await runIngest(
         {
@@ -182,6 +184,7 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
           plaud: rt.plaud,
           notion: rt.notion,
           labeler: rt.labeler,
+          beforeLabel: labelerGuard(config.llmModel, selection, process.env),
           state,
           save: () => (dryRun ? undefined : saveState(name, state)),
           log: (m) => log.info(m),
@@ -202,8 +205,10 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
       const outcome = await runLockedReplay({
         lock: createJobLock({ lockFile: getLockFilePath(), log: () => undefined }),
         window,
+        profile,
         build: async () => {
-          const rt = await buildProfileRuntime({ name, profile, config, store, needPlaud: true, needLabeler: true });
+          const selection = labelerSelection(config.llmModel);
+          const rt = await buildProfileRuntime({ name, profile, config, store, needPlaud: true, needLabeler: true, selection });
           const state = loadState(name);
           return {
             profile: name,
@@ -212,6 +217,7 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
             plaud: rt.plaud,
             notion: rt.notion,
             labeler: rt.labeler,
+            beforeLabel: labelerGuard(config.llmModel, selection, process.env),
             state,
             save: () => (dryRun ? undefined : saveState(name, state)),
             log: () => undefined,

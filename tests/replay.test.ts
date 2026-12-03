@@ -10,6 +10,7 @@ import { FakeLabeler, FakeNotion, FakePlaud } from "./fakes.js";
 
 const FROM = "2026-11-21T00:00:00-06:00";
 const TO = "2026-12-01T00:00:00-06:00";
+const ON = { enabled: true, ingest: true };
 const folders: string[] = [];
 afterEach(() => {
   for (const folder of folders.splice(0)) fs.rmSync(folder, { recursive: true, force: true });
@@ -170,10 +171,23 @@ describe("runLockedReplay", () => {
     folders.push(root);
     expect(lockIn(root, 1111, true).acquire()).toBe(true);
     let built = 0;
-    const outcome = await runLockedReplay({ lock: lockIn(root, 2222, true), window: parseReplayWindow(FROM, TO), build: async () => { built++; return deps(); } });
+    const outcome = await runLockedReplay({ lock: lockIn(root, 2222, true), window: parseReplayWindow(FROM, TO), profile: ON, build: async () => { built++; return deps(); } });
     expect(outcome).toEqual({ outcome: "locked" });
     expect(built).toBe(0);
     expect(fs.readFileSync(path.join(root, "daemon.lock"), "utf8")).toMatch(/^1111:/);
+  });
+
+  it.each([
+    ["disabled", { enabled: false, ingest: true }],
+    ["ingest off", { enabled: true, ingest: false }]
+  ])("refuses a profile that is %s before it takes the lock, builds, reads or writes anything", async (_name, profile) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "plaud-replay-off-"));
+    folders.push(root);
+    let built = 0;
+    const outcome = await runLockedReplay({ lock: lockIn(root, 2222, true), window: parseReplayWindow(FROM, TO), profile, build: async () => { built++; return deps(); } });
+    expect(outcome).toEqual({ outcome: "profile-off" });
+    expect(built).toBe(0);
+    expect(fs.existsSync(path.join(root, "daemon.lock"))).toBe(false);
   });
 
   it("holds the lock while it runs and releases it afterward, even when the run throws", async () => {
@@ -187,11 +201,11 @@ describe("runLockedReplay", () => {
       seen.push(fs.existsSync(file));
       return FakeLabeler.prototype.label.call(d.labeler, input);
     };
-    const ok = await runLockedReplay({ lock: lockIn(root, 2222, true), window: parseReplayWindow(FROM, TO), build: async () => d });
+    const ok = await runLockedReplay({ lock: lockIn(root, 2222, true), window: parseReplayWindow(FROM, TO), profile: ON, build: async () => d });
     expect(ok).toMatchObject({ outcome: "ran", written: 1 });
     expect(seen).toEqual([true]);
     expect(fs.existsSync(file)).toBe(false);
-    await expect(runLockedReplay({ lock: lockIn(root, 2222, true), window: parseReplayWindow(FROM, TO), build: async () => { throw new Error("setup failed"); } })).rejects.toThrow("setup failed");
+    await expect(runLockedReplay({ lock: lockIn(root, 2222, true), window: parseReplayWindow(FROM, TO), profile: ON, build: async () => { throw new Error("setup failed"); } })).rejects.toThrow("setup failed");
     expect(fs.existsSync(file)).toBe(false);
   });
 });

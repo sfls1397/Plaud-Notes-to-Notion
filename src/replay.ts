@@ -15,6 +15,7 @@ export interface ReplayWindow {
 
 export type ReplayOutcome =
   | { outcome: "locked" }
+  | { outcome: "profile-off" }
   | { outcome: "no-baseline" }
   | { outcome: "window-too-old" }
   | {
@@ -107,8 +108,12 @@ export async function runReplay(deps: IngestDeps, window: ReplayWindow): Promise
 export async function runLockedReplay(options: {
   lock: JobLock;
   window: ReplayWindow;
+  profile: { enabled: boolean; ingest: boolean };
   build: () => Promise<IngestDeps>;
 }): Promise<ReplayOutcome> {
+  if (!options.profile.enabled || !options.profile.ingest) {
+    return { outcome: "profile-off" };
+  }
   if (!options.lock.acquire()) {
     return { outcome: "locked" };
   }
