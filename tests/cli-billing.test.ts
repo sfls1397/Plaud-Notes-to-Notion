@@ -97,3 +97,15 @@ it.each([
   expect(mocks.build).not.toHaveBeenCalled();
   expect(labeler.calls).toHaveLength(0);
 });
+
+it.each([
+  ["disabled", { enabled: false }],
+  ["ingest off", { ingest: false }]
+])("once refuses a profile that is %s without building a runtime or labeling", async (_name, over) => {
+  setupProfile(over);
+  addRecordings();
+  expect(await main(["once", "--profile", "fixture"])).toBe(1);
+  expect(mocks.build).not.toHaveBeenCalled();
+  expect(labeler.calls).toHaveLength(0);
+  expect(notion.rows).toHaveLength(0);
+});
