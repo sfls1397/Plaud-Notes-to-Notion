@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.16
+
+- `once` refuses a profile that is disabled or has ingest off with `{"outcome": "profile-off"}` and exit code 1, before it builds anything, reads Plaud or labels a recording, the same refusal `replay` has. Before this, a manual `once` run could label recordings for a disabled profile.
+
 ## 1.2.15
 
 - `once` and `replay` now check the Claude billing policy before every label, the same check the daemon makes, and hold the rest of the run with no label sent when the policy changes or becomes unreadable. Before this, a change to subscription-only partway through a one-off run could still reach the Claude API. The labeler is built and guarded from the same policy reading, so a change between building and the first label is also held.

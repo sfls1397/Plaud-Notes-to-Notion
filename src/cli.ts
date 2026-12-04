@@ -172,6 +172,10 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
       const name = requireProfile(argv);
       const config = loadConfig();
       const profile = getProfile(config, name);
+      if (!profile.enabled || !profile.ingest) {
+        console.log(JSON.stringify({ outcome: "profile-off" }, null, 2));
+        return 1;
+      }
       const dryRun = flag(argv, "--dry-run");
       const selection = labelerSelection(config.llmModel);
       const rt = await buildProfileRuntime({ name, profile, config, store, needPlaud: true, needLabeler: true, selection });
