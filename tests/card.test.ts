@@ -3,9 +3,6 @@ import {
   CARD_CODE_REPLACEMENT,
   CARD_EXPIRY_REPLACEMENT,
   CARD_NUMBER_REPLACEMENT,
-  cardDigits,
-  findCardDigits,
-  luhn,
   redactCardsAcross
 } from "../src/card.js";
 import { redactSsnAcross, SSN_REPLACEMENT } from "../src/ssn.js";
@@ -13,21 +10,6 @@ import { redactSsnAcross, SSN_REPLACEMENT } from "../src/ssn.js";
 const N = CARD_NUMBER_REPLACEMENT;
 const C = CARD_CODE_REPLACEMENT;
 const X = CARD_EXPIRY_REPLACEMENT;
-
-describe("cardDigits / luhn", () => {
-  it("reads written, spoken, doubled, teen and tens digits", () => {
-    expect(cardDigits("4111 1111")).toBe("41111111");
-    expect(cardDigits("four one one one")).toBe("4111");
-    expect(cardDigits("forty one eleven")).toBe("4111");
-    expect(cardDigits("oh eight twenty nine")).toBe("0829");
-    expect(cardDigits("double zero, zero zero")).toBe("0000");
-  });
-
-  it("checks the Luhn digit", () => {
-    expect(luhn("4111111111111111")).toBe(true);
-    expect(luhn("4111111111111112")).toBe(false);
-  });
-});
 
 describe("redactCardsAcross", () => {
   it("redacts a written number in the summary and its last four everywhere", () => {
@@ -77,6 +59,13 @@ describe("redactCardsAcross", () => {
     expect(both.texts.transcript).not.toContain(SSN_REPLACEMENT);
   });
 
+  it("reads a spoken number however its digits are said", () => {
+    for (const said of ["forty zero zero zero zero zero zero zero zero zero zero zero zero zero two", "forty one eleven eleven eleven eleven eleven eleven eleven", "four triple one double one, one one one one one one one one one one"]) {
+      expect(redactCardsAcross({ t: `It is ${said}.` }).texts.t, said).toBe(`It is ${N}.`);
+    }
+    expect(redactCardsAcross({ t: "The card ends in oh eight twenty nine." }).texts.t).toBe(`The card ends in ${N}.`);
+  });
+
   it("redacts security codes", () => {
     const transcript = "And the security code on the back? Uh, seven three seven. Thanks.";
     const summary = "Card verified (CVV 737).";
@@ -94,7 +83,8 @@ describe("redactCardsAcross", () => {
     expect(redactCardsAcross({ t: "Card expiration: 8/2029" }).texts.t).toBe(`Card expiration: ${X}`);
   });
 
-  it("redacts a Luhn-valid number with no context at all", () => {
+  it("redacts a number with no context only when it passes the card check digit", () => {
+    expect(redactCardsAcross({ t: "Order 4111111111111112 shipped." }).count).toBe(0);
     expect(redactCardsAcross({ t: "Note to self 4111111111111111 for later." }).texts.t).toBe(`Note to self ${N} for later.`);
   });
 
@@ -112,6 +102,5 @@ describe("redactCardsAcross", () => {
     const r = redactCardsAcross({ transcript, summary });
     expect(r.count).toBe(0);
     expect(r.texts).toEqual({ transcript, summary });
-    expect(findCardDigits([transcript, summary]).size).toBe(0);
   });
 });

@@ -67,52 +67,46 @@ describe("same-tree compare", () => {
     return tool(["compare", a, b]);
   };
 
-  it("says the tree is the same when only comments and whitespace differ", () => {
+  it("ignores comments, whitespace and test titles, and nothing else a string can hold", () => {
     expect(same(COMMENTED, CLEAN)).toMatchObject({ status: 0, stdout: "same tree\n" });
-  });
-
-  it("ignores test titles and nothing else a string can hold", () => {
     expect(same("it('old title', () => { f('a'); });", "it('new title', () => { f('a'); });").status).toBe(0);
     expect(same("it('t', () => { f('a'); });", "it('t', () => { f('b'); });").status).toBe(1);
     expect(same("describe.only('old', () => {});", "describe.only('new', () => {});").status).toBe(0);
     expect(same("g('old', () => {});", "g('new', () => {});").status).toBe(1);
   });
 
-  it.each([
-    ["a renamed identifier", "const a = b;", "const a = c;"],
-    ["a changed number", "const a = 1;", "const a = 2;"],
-    ["a changed operator", "const a = b + c;", "const a = b - c;"],
-    ["a changed prefix operator", "const a = !b;", "const a = -b;"],
-    ["const turned into let", "const a = 1;", "let a = 1;"],
-    ["a dropped statement", "f(); g();", "f();"],
-    ["a changed string", "f('x');", "f('y');"],
-    ["a changed template", "f(`x${a}`);", "f(`y${a}`);"],
-    ["a changed regular expression", "const r = /a/g;", "const r = /a/i;"],
-    ["an emptied block", "if (a) { f(); }", "if (a) { }"],
-    ["import type turned into import", "import type { A } from './a';", "import { A } from './a';"],
-    ["export type turned into export", "export type { A } from './a';", "export { A } from './a';"],
-    ["an inline type specifier dropped", "import { type A, b } from './a';", "import { A, b } from './a';"],
-    ["import type require turned into import require", "import type a = require('a');", "import a = require('a');"],
-    ["export default turned into export equals", "export default foo;", "export = foo;"],
-    ["namespace turned into module", "namespace N { export const x = 1; }", "module N { export const x = 1; }"]
-  ])("fails on %s", (_name, before, after) => {
-    const result = same(before, after);
-    expect(result.status).toBe(1);
-    expect(result.stdout).toMatch(/^different tree: /);
+  it("fails on every kind of change to the code", () => {
+    for (const [name, before, after] of [
+      ["a renamed identifier", "const a = b;", "const a = c;"],
+      ["a changed number", "const a = 1;", "const a = 2;"],
+      ["a changed operator", "const a = b + c;", "const a = b - c;"],
+      ["a changed prefix operator", "const a = !b;", "const a = -b;"],
+      ["const turned into let", "const a = 1;", "let a = 1;"],
+      ["a dropped statement", "f(); g();", "f();"],
+      ["a changed string", "f('x');", "f('y');"],
+      ["a changed template", "f(`x${a}`);", "f(`y${a}`);"],
+      ["a changed regular expression", "const r = /a/g;", "const r = /a/i;"],
+      ["an emptied block", "if (a) { f(); }", "if (a) { }"],
+      ["import type turned into import", "import type { A } from './a';", "import { A } from './a';"],
+      ["export type turned into export", "export type { A } from './a';", "export { A } from './a';"],
+      ["an inline type specifier dropped", "import { type A, b } from './a';", "import { A, b } from './a';"],
+      ["import type require turned into import require", "import type a = require('a');", "import a = require('a');"],
+      ["export default turned into export equals", "export default foo;", "export = foo;"],
+      ["namespace turned into module", "namespace N { export const x = 1; }", "module N { export const x = 1; }"]
+    ]) {
+      const result = same(before, after);
+      expect(result.status, name).toBe(1);
+      expect(result.stdout, name).toMatch(/^different tree: /);
+    }
   });
 
-  it("never prints the text of an empty block that holds a comment", () => {
-    const result = same("if (a) { /* leaked comment words */ }", "if (a) { f(); }");
-    expect(result.status).toBe(1);
-    expect(result.out).not.toContain("leaked");
-    expect(result.out).not.toContain("comment");
-  });
-
-  it("never prints a name or literal it finds different", () => {
-    const result = same("const secretName = 'secretValue';", "const secretName = 'otherValue';");
-    expect(result.status).toBe(1);
-    expect(result.out).not.toContain("secretValue");
-    expect(result.out).not.toContain("secretName");
+  it("never prints the text it finds different, not even a comment", () => {
+    const blocks = same("if (a) { /* leaked comment words */ }", "if (a) { f(); }");
+    expect(blocks.status).toBe(1);
+    expect(blocks.out).not.toMatch(/leaked|comment/);
+    const names = same("const secretName = 'secretValue';", "const secretName = 'otherValue';");
+    expect(names.status).toBe(1);
+    expect(names.out).not.toMatch(/secretName|secretValue/);
   });
 
   it("refuses a file that does not parse", () => {

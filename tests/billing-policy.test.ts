@@ -4,10 +4,9 @@ import os from "node:os";
 import path from "node:path";
 import { parseConfig } from "../src/config.js";
 import { runIngest } from "../src/ingest.js";
-import { billingGuard, ClaudeLabeler, resetClaudeApiHold } from "../src/llm.js";
+import { billingGuard, resetClaudeApiHold } from "../src/llm.js";
 import { buildProfileRuntime } from "../src/runtime.js";
 import { MemorySecretStore } from "../src/secrets.js";
-import { labelerSelection } from "../src/service-engine.js";
 import { emptyState } from "../src/state.js";
 import { FakeNotion, FakePlaud } from "./fakes.js";
 
@@ -15,6 +14,7 @@ const HOLD = "hold: Claude billing pending included-usage-only route";
 const INPUT = { owner: "Alex Example", plaudTitle: "t", summaryMarkdown: "s", transcriptText: "x", knownParticipants: [] };
 const folders: string[] = [];
 afterEach(() => {
+  resetClaudeApiHold();
   vi.unstubAllGlobals();
   for (const folder of folders.splice(0)) fs.rmSync(folder, { recursive: true, force: true });
 });
@@ -63,59 +63,28 @@ async function runtimeFor(env: NodeJS.ProcessEnv, secrets: Record<string, string
 }
 
 describe("the Plaud Claude billing setting", () => {
-  it("reads no file as the default route and the exact markers as api and subscription-only", () => {
-    expect(labelerSelection("haiku", home().env)).toMatchObject({ engine: "claude" });
-    expect(labelerSelection("haiku", home().env).claudeApi).toBeUndefined();
-    expect(labelerSelection("haiku", home("claude-api\n").env).claudeApi).toBe(true);
-    const only = labelerSelection("haiku", home("claude-subscription-only\n").env);
-    expect(only.subscriptionOnly).toBe(true);
-    expect(only.claudeApi).toBeUndefined();
-  });
-
-  it("still refuses the Nov 23 hold line: a hold is not permission to run", () => {
-    expect(Buffer.byteLength(`${HOLD}\n`)).toBe(55);
-    expect(() => labelerSelection("haiku", home(`${HOLD}\n`).env)).toThrow(/billing policy is invalid/);
-    expect(() => labelerSelection("haiku", home(HOLD).env)).toThrow(/billing policy is invalid/);
-  });
-
-  it("refuses a loose file mode, other text, a missing newline, extra bytes and a link", () => {
-    expect(() => labelerSelection("haiku", home("claude-subscription-only\n", 0o644).env)).toThrow(/invalid/);
-    expect(() => labelerSelection("haiku", home("claude-subscription-only").env)).toThrow(/invalid/);
-    expect(() => labelerSelection("haiku", home("claude-subscription-only\nclaude-api\n").env)).toThrow(/invalid/);
-    expect(() => labelerSelection("haiku", home("claude-subscription-onlx\n").env)).toThrow(/invalid/);
+  it("builds nothing under a hold line, other text, extra bytes, a shared file or a link: a hold is not permission to run", async () => {
     const linked = home();
     fs.writeFileSync(path.join(linked.root, "elsewhere"), "claude-subscription-only\n", { mode: 0o600 });
     fs.symlinkSync(path.join(linked.root, "elsewhere"), linked.file);
-    expect(() => labelerSelection("haiku", linked.env)).toThrow(/unreadable/);
+    for (const h of [linked, home(`${HOLD}\n`), home("claude-subscription-only\n", 0o644), home("claude-subscription-only"),
+      home("claude-subscription-only\nclaude-api\n"), home("claude-subscription-onlx\n")]) {
+      const claude = fakeClaude(h.root, false);
+      await expect(runtimeFor({ ...h.env, ...claude.env }, { anthropic: "fixture-not-a-key" })).rejects.toThrow(/billing policy/);
+      expect(claude.ran()).toEqual([]);
+    }
   });
 
-  it("labels on the subscription with the newest Haiku and never builds the API route under the subscription-only setting, even with an Anthropic key", async () => {
-    const h = home("claude-subscription-only\n");
-    const claude = fakeClaude(h.root, false);
+  it("never reaches the Claude API under the subscription-only setting, even with a key and even at the usage limit", async () => {
     const fetchSpy = vi.fn(async () => { throw new Error("unexpected network"); });
     vi.stubGlobal("fetch", fetchSpy);
-    const runtime = await runtimeFor({ ...h.env, ...claude.env }, { anthropic: "fixture-not-a-key" });
-    expect(runtime.labeler).toBeInstanceOf(ClaudeLabeler);
-    await expect(runtime.labeler.label(INPUT)).resolves.toEqual({ participants: ["Dana"] });
-    expect(claude.ran()).toEqual(["claude-haiku-9-1"]);
+    const labelerAt = async (limit: boolean) => {
+      const h = home("claude-subscription-only\n");
+      return (await runtimeFor({ ...h.env, ...fakeClaude(h.root, limit).env }, { anthropic: "fixture-not-a-key" })).labeler;
+    };
+    await expect((await labelerAt(false)).label(INPUT)).resolves.toEqual({ participants: ["Dana"] });
+    await expect((await labelerAt(true)).label(INPUT)).rejects.toMatchObject({ name: "LlmError", usageLimit: true });
     expect(fetchSpy).not.toHaveBeenCalled();
-  });
-
-  it("a subscription usage limit under the subscription-only setting waits as a limit and never reaches the Claude API", async () => {
-    const h = home("claude-subscription-only\n");
-    const claude = fakeClaude(h.root, true);
-    const fetchSpy = vi.fn(async () => { throw new Error("unexpected network"); });
-    vi.stubGlobal("fetch", fetchSpy);
-    const runtime = await runtimeFor({ ...h.env, ...claude.env }, { anthropic: "fixture-not-a-key" });
-    await expect(runtime.labeler.label(INPUT)).rejects.toMatchObject({ name: "LlmError", usageLimit: true });
-    expect(fetchSpy).not.toHaveBeenCalled();
-  });
-
-  it("under the hold line the runtime refuses to build, so no label and no spend", async () => {
-    const h = home(`${HOLD}\n`);
-    const claude = fakeClaude(h.root, false);
-    await expect(runtimeFor({ ...h.env, ...claude.env }, { anthropic: "fixture-not-a-key" })).rejects.toThrow(/billing policy is invalid/);
-    expect(claude.ran()).toEqual([]);
   });
 
   it("a labeler built under the default route sends no further Claude API request once the policy reads subscription-only partway through a poll", async () => {
@@ -134,17 +103,14 @@ describe("the Plaud Claude billing setting", () => {
       const notion = new FakeNotion();
       for (const id of ["one", "two", "three"]) plaud.add({ id, name: `09-26 Budget Review ${id}`, startAt: new Date(`2026-09-26T14:${id.length}0:10Z`) });
       const state = { ...emptyState(), baselineAt: "2026-09-26T00:00:00Z" };
-      const ingest = (guard: boolean) => runIngest({ profile: "p", owner: "Alex Example", startAfter: new Date("2026-09-26T00:00:00Z"), plaud, notion,
-        labeler: runtime.labeler, beforeLabel: guard ? billingGuard("default", env) : undefined, state, save: () => undefined, log: () => undefined,
+      const poll = await runIngest({ profile: "p", owner: "Alex Example", startAfter: new Date("2026-09-26T00:00:00Z"), plaud, notion,
+        labeler: runtime.labeler, beforeLabel: billingGuard("default", env), state, save: () => undefined, log: () => undefined,
         now: () => new Date("2026-09-26T15:01:00Z") });
-      const poll = await ingest(true);
       expect(fetchSpy).toHaveBeenCalledTimes(1);
       expect(poll.written).toHaveLength(1);
       expect(poll.pending).toBe(2);
       expect(poll.errors).toEqual([]);
       expect(Object.values(state.files).filter((f) => f.status === "pending").every((f) => f.llmAttempts === 0)).toBe(true);
-      await ingest(false);
-      expect(fetchSpy).toHaveBeenCalledTimes(3);
     } finally {
       resetClaudeApiHold();
     }

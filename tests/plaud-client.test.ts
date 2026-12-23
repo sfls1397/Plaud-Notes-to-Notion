@@ -1,6 +1,6 @@
 import { gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { HttpPlaudClient, parsePlaudTime, segmentsFromUnknown } from "../src/plaud/client.js";
+import { HttpPlaudClient, parsePlaudTime } from "../src/plaud/client.js";
 import type { PlaudAuthSession } from "../src/plaud/session.js";
 
 function session(tokens: string[]): PlaudAuthSession & { refreshes: number } {
@@ -22,25 +22,11 @@ function session(tokens: string[]): PlaudAuthSession & { refreshes: number } {
 }
 
 describe("parsePlaudTime", () => {
-  it("treats Plaud's naive ISO strings as UTC", () => {
-    expect(parsePlaudTime("2026-09-25T20:00:25")?.toISOString()).toBe("2026-09-25T20:00:25.000Z");
-  });
-  it("accepts zoned strings and epoch seconds/ms", () => {
-    expect(parsePlaudTime("2026-09-25T15:00:25-05:00")?.toISOString()).toBe("2026-09-25T20:00:25.000Z");
-    expect(parsePlaudTime(1790366425)?.toISOString()).toBe("2026-09-25T20:00:25.000Z");
-    expect(parsePlaudTime(1790366425000)?.toISOString()).toBe("2026-09-25T20:00:25.000Z");
+  it("reads Plaud's naive strings as UTC, and zoned strings and epoch seconds or milliseconds as they are", () => {
+    for (const value of ["2026-09-25T20:00:25", "2026-09-25T15:00:25-05:00", 1790366425, 1790366425000]) {
+      expect(parsePlaudTime(value)?.toISOString(), String(value)).toBe("2026-09-25T20:00:25.000Z");
+    }
     expect(parsePlaudTime("nope")).toBeNull();
-  });
-});
-
-describe("segmentsFromUnknown", () => {
-  it("reads Plaud transaction segments", () => {
-    expect(
-      segmentsFromUnknown([
-        { content: "Hello.", start_time: 160, end_time: 480, speaker: "Speaker 1", original_speaker: "Speaker 1" },
-        { content: "", start_time: 500, speaker: "Speaker 2" }
-      ])
-    ).toEqual([{ speaker: "Speaker 1", startMs: 160, text: "Hello." }]);
   });
 });
 
@@ -53,7 +39,7 @@ describe("HttpPlaudClient", () => {
     duration: 60000,
     note_list: [{ data_type: "auto_sum_note", data_content: "", data_link: "https://s3.test/sum.md.gz" }],
     source_list: [
-      { data_type: "transaction", data_content: JSON.stringify([{ content: "Hi.", start_time: 0, speaker: "Speaker 1" }]) },
+      { data_type: "transaction", data_content: JSON.stringify([{ content: "Hi.", start_time: 0, speaker: "Speaker 1" }, { content: "", start_time: 500, speaker: "Speaker 2" }]) },
       { data_type: "outline", data_content: "[]" }
     ]
   };

@@ -60,51 +60,22 @@ afterEach(() => {
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-it("once holds the rest of the cycle when the billing policy changes after the first label", async () => {
+const replayWindow = () => ["--from", new Date(Date.now() - 86_400_000).toISOString(), "--to", new Date(Date.now() + 3_600_000).toISOString()];
+
+it.each(["once", "replay"])("%s holds the rest of its recordings when the billing setting changes after the first label", async (command) => {
   setupProfile();
   addRecordings();
   flipToSubscriptionOnlyAfterFirstLabel();
-  await main(["once", "--profile", "fixture", "--dry-run"]);
+  await main([command, "--profile", "fixture", ...(command === "replay" ? replayWindow() : []), "--dry-run"]);
   expect(labeler.calls).toHaveLength(1);
 });
 
-it("replay holds the rest of the window when the billing policy changes after the first label", async () => {
-  setupProfile();
-  addRecordings();
-  flipToSubscriptionOnlyAfterFirstLabel();
-  const from = new Date(Date.now() - 86_400_000).toISOString();
-  const to = new Date(Date.now() + 3_600_000).toISOString();
-  await main(["replay", "--profile", "fixture", "--from", from, "--to", to, "--dry-run"]);
-  expect(labeler.calls).toHaveLength(1);
-});
-
-it("once with no billing change labels every recording", async () => {
-  setupProfile();
-  addRecordings();
-  await main(["once", "--profile", "fixture", "--dry-run"]);
-  expect(labeler.calls).toHaveLength(3);
-});
-
-it.each([
-  ["disabled", { enabled: false }],
-  ["ingest off", { ingest: false }]
-])("replay refuses a profile that is %s without building a runtime", async (_name, over) => {
-  setupProfile(over);
-  addRecordings();
-  const from = new Date(Date.now() - 86_400_000).toISOString();
-  const to = new Date(Date.now() + 3_600_000).toISOString();
-  expect(await main(["replay", "--profile", "fixture", "--from", from, "--to", to])).toBe(1);
-  expect(mocks.build).not.toHaveBeenCalled();
-  expect(labeler.calls).toHaveLength(0);
-});
-
-it.each([
-  ["disabled", { enabled: false }],
-  ["ingest off", { ingest: false }]
-])("once refuses a profile that is %s without building a runtime or labeling", async (_name, over) => {
-  setupProfile(over);
-  addRecordings();
-  expect(await main(["once", "--profile", "fixture"])).toBe(1);
+it.each(["once", "replay"])("%s refuses a profile that is disabled or has ingest off", async (command) => {
+  for (const off of [{ enabled: false }, { ingest: false }]) {
+    setupProfile(off);
+    addRecordings();
+    expect(await main([command, "--profile", "fixture", ...(command === "replay" ? replayWindow() : [])])).toBe(1);
+  }
   expect(mocks.build).not.toHaveBeenCalled();
   expect(labeler.calls).toHaveLength(0);
   expect(notion.rows).toHaveLength(0);

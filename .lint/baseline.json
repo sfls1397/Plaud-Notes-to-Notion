@@ -2,10 +2,6 @@
  "_about": "Findings in code that was here before the lint step (.security/lint.py, docs/TYPES-AND-LINT.md). Each is keyed by tool, rule, file and a hash of its line's text; line is only a hint. This list only shrinks: fix the code, then run python3 .security/lint.py prune. Never add an entry.",
  "tools": ["comments", "eslint", "imports", "pyright", "ruff", "suppress", "tsc"],
  "findings": [
-  {"count": 1, "file": "tests/claude-subscription.test.ts", "hash": "4ac55de78432ce65", "line": 17, "rule": "@typescript-eslint/no-unused-vars", "tool": "eslint"},
-  {"count": 1, "file": "scripts/scan-package.js", "hash": "b3573c70d11adcc6", "line": 10, "rule": "TS2345", "tool": "tsc"},
-  {"count": 3, "file": "tests/daemon-engine.test.ts", "hash": "0a5f78a3a1c58f5f", "line": 32, "rule": "TS2741", "tool": "tsc"},
-  {"count": 1, "file": "tests/independent-side-effects.test.ts", "hash": "e3ed1a5c0ef6db93", "line": 34, "rule": "TS2741", "tool": "tsc"},
-  {"count": 1, "file": "tests/independent-status.test.ts", "hash": "ad8d6a8436d4c416", "line": 31, "rule": "TS2741", "tool": "tsc"}
+  {"count": 1, "file": "scripts/scan-package.js", "hash": "b3573c70d11adcc6", "line": 9, "rule": "TS2345", "tool": "tsc"}
  ]
 }

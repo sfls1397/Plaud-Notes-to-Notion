@@ -48,7 +48,7 @@ Measured on main at 50cbeea with this step, before any cleanup:
 | Comments | not checked | 444 lines in 49 files |
 | **Total** | | **451** |
 
-The six `tsc` findings are real mismatches that the product's own `npm run typecheck` never saw, because it reads `src` only: five test doubles of `Logger` (`tests/daemon-engine.test.ts` three, `tests/independent-side-effects.test.ts` and `tests/independent-status.test.ts` one each) that omit the required `verbose` method the tests never call, and `scripts/scan-package.js` line 10 passing a `Buffer` where `JSON.parse` is typed to take a string (it works, since `JSON.parse` converts it). The one ESLint finding is real too: `sourceFiles` in `tests/claude-subscription.test.ts` is defined and only calls itself. They are in the baseline and fixed by a later job, not here.
+The six `tsc` findings are real mismatches that the product's own `npm run typecheck` never saw, because it reads `src` only: five test doubles of `Logger` (`tests/daemon-engine.test.ts` three, `tests/independent-side-effects.test.ts` and `tests/independent-status.test.ts` one each) that omit the required `verbose` method the tests never call, and `scripts/scan-package.js` line 10 passing a `Buffer` where `JSON.parse` is typed to take a string (it works, since `JSON.parse` converts it). The one ESLint finding is real too: `sourceFiles` in `tests/claude-subscription.test.ts` is defined and only calls itself. The test findings went when the tests were trimmed; only the `scripts/scan-package.js` one is still in the baseline.
 
 ## Rules dropped, and why
 
