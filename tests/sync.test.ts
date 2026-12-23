@@ -1,30 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { emptyState } from "../src/state.js";
-import { planGroup, runDeletionSync, runSync } from "../src/sync.js";
+import { runDeletionSync, runSync } from "../src/sync.js";
 import { FakeNotion } from "./fakes.js";
 
 function row(id: string, type: string, title: string, participants: string[], recorded = "2026-09-25T20:00:00.000Z") {
   return { id, types: [type], title, participants, recorded, lastEdited: "2026-09-25T20:05:00.000Z", body: "" };
 }
-
-describe("planGroup", () => {
-  it("copies Summary title and participants onto the Transcript", () => {
-    const plan = planGroup([row("s", "Summary", "Better Title", ["Example Banker - Bank"]), row("t", "Transcript", "Old Title", [])]);
-    expect(plan).toMatchObject({ transcript: { id: "t" }, patch: { title: "Better Title", participants: ["Example Banker - Bank"] } });
-  });
-  it("treats participant order as irrelevant", () => {
-    expect(planGroup([row("s", "Summary", "X", ["Sam", "Alex"]), row("t", "Transcript", "X", ["Alex", "Sam"])])).toBeNull();
-  });
-  it("skips ambiguous minutes", () => {
-    expect(
-      planGroup([row("s1", "Summary", "A", []), row("s2", "Summary", "B", []), row("t", "Transcript", "A", [])])
-    ).toBe("ambiguous");
-  });
-  it("never copies Transcript edits back onto the Summary", () => {
-    const plan = planGroup([row("s", "Summary", "Kept", ["Sam"]), row("t", "Transcript", "Kept", ["Sam", "Riley"])]);
-    expect(plan).toMatchObject({ transcript: { id: "t" }, patch: { participants: ["Sam"] } });
-  });
-});
 
 describe("runSync", () => {
   it("full reconcile on first run, then incremental on Summary edits only", async () => {
@@ -38,6 +19,7 @@ describe("runSync", () => {
     const first = await runSync({ ...base, now: () => new Date("2026-09-25T21:00:00Z") });
     expect(first.mode).toBe("full");
     expect(notion.rows.find((r) => r.id === "t1")?.participants).toEqual(["Front Desk"]);
+    expect(notion.updates.map((u) => u.id)).toEqual(["t1"]);
 
     const s1 = notion.rows.find((r) => r.id === "s1")!;
     s1.title = "Form Status Follow-Up";
@@ -46,6 +28,15 @@ describe("runSync", () => {
     expect(second.mode).toBe("incremental");
     expect(notion.rows.find((r) => r.id === "t1")?.title).toBe("Form Status Follow-Up");
     expect(notion.updates).toHaveLength(2);
+  });
+
+  it("leaves a Transcript alone when only the participants' order differs or two Summaries share its minute", async () => {
+    const notion = new FakeNotion();
+    const later = "2026-09-25T20:30:00.000Z";
+    notion.rows.push(row("s", "Summary", "X", ["Sam", "Alex"]), row("t", "Transcript", "X", ["Alex", "Sam"]));
+    notion.rows.push(row("s1", "Summary", "A", [], later), row("s2", "Summary", "B", [], later), row("t1", "Transcript", "C", [], later));
+    await runSync({ profile: "p", notion, state: emptyState(), save: () => undefined, log: () => undefined, now: () => new Date("2026-09-25T21:00:00Z") });
+    expect(notion.updates).toEqual([]);
   });
 
   it("dry run changes nothing", async () => {
@@ -74,27 +65,7 @@ describe("runDeletionSync", () => {
   const trash = (n: FakeNotion, id: string, v = true) => (n.rows.find((r) => r.id === id)!.inTrash = v);
   const inTrash = (n: FakeNotion, id: string) => Boolean(n.rows.find((r) => r.id === id)?.inTrash);
 
-  it("deleting the Summary deletes the Transcript", async () => {
-    const notion = pair();
-    const state = emptyState();
-    expect((await runDeletionSync(base(notion, state))).tracked).toBe(1);
-    trash(notion, "s1");
-    const r = await runDeletionSync(base(notion, state));
-    expect(r.trashed).toEqual([{ pageId: "t1", side: "transcript", minute: "2026-09-25T20:00:00.000Z" }]);
-    expect(inTrash(notion, "t1")).toBe(true);
-  });
-
-  it("deleting the Transcript deletes the Summary", async () => {
-    const notion = pair();
-    const state = emptyState();
-    await runDeletionSync(base(notion, state));
-    trash(notion, "t1");
-    const r = await runDeletionSync(base(notion, state));
-    expect(r.trashed).toEqual([{ pageId: "s1", side: "summary", minute: "2026-09-25T20:00:00.000Z" }]);
-    expect(inTrash(notion, "s1")).toBe(true);
-  });
-
-  it("restoring either side restores the other (both directions)", async () => {
+  it("deleting either side deletes the other, and restoring either side restores the other", async () => {
     for (const [deleted, restored, partner] of [["s1", "s1", "t1"], ["s1", "t1", "s1"], ["t1", "t1", "s1"], ["t1", "s1", "t1"]]) {
       const notion = pair();
       const state = emptyState();

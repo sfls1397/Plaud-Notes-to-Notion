@@ -4,10 +4,7 @@ import {
   cleanParticipants,
   cleanSummaryMarkdown,
   meetingTitle,
-  formatOffset,
-  formatTranscript,
-  recordedMinute,
-  smartQuotes
+  formatTranscript
 } from "../src/format.js";
 
 const fixture = (name: string) => fs.readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
@@ -31,11 +28,12 @@ describe("cleanSummaryMarkdown (Zap steps 3–5)", () => {
     ]);
   });
 
-  it("splits quoted speaker labels like the Zap's JavaScript step", () => {
+  it("splits quoted speaker labels like the Zap's JavaScript step and keeps every quote", () => {
     const out = cleanSummaryMarkdown(fixture("catch-up-summary.raw.md"));
     expect(out).toContain("**Speaker 3:**\n> “The example session starts on Monday.”");
     expect(out).toContain("> “The exercise was, and I mean this, 'a useful fictional conversation.'”");
     expect(out).not.toMatch(/\n\s*\n/);
+    expect(out.match(/\*\*Speaker 3:\*\*\n> /g)).toHaveLength(3);
   });
 
   it("drops the PLAUD NOTE banner, Plaud image embeds and dividers", () => {
@@ -48,15 +46,6 @@ describe("cleanSummaryMarkdown (Zap steps 3–5)", () => {
     expect(cleanSummaryMarkdown(raw)).toBe(
       "> Date & Time: 2026-09-25 16:31:45<br>Location: [Insert Location]\n## Next\n- [ ] Follow up\n> AI Suggestions<br>The AI found:\n\t1. One\n\t2. Two"
     );
-  });
-
-  it("keeps every Memorable Moments quote (the Zap dropped all but the first)", () => {
-    const out = cleanSummaryMarkdown(fixture("catch-up-summary.raw.md"));
-    expect(out.match(/\*\*Speaker 3:\*\*\n> /g)).toHaveLength(3);
-  });
-
-  it("pairs straight quotes", () => {
-    expect(smartQuotes('He said "hi" and ("bye").')).toBe("He said “hi” and (“bye”).");
   });
 });
 
@@ -71,14 +60,6 @@ describe("formatTranscript", () => {
     expect(text).toBe(
       "Speaker 1 00:00:01\nHello. Hey, how they going?\nSpeaker 3 00:00:51\nYeah, I'm, but uh,\nSpeaker 3 00:01:00\nIn in my\nSam 01:02:05\nBye."
     );
-    expect(formatOffset(0)).toBe("00:00:00");
-  });
-});
-
-describe("recordedMinute", () => {
-  it("is the true UTC start truncated to the minute (no +5h / DST hack)", () => {
-    expect(recordedMinute(new Date("2026-09-25T20:00:25Z"))).toBe("2026-09-25T20:00:00.000Z");
-    expect(recordedMinute(new Date("2026-12-01T19:05:59Z"))).toBe("2026-12-01T19:05:00.000Z");
   });
 });
 

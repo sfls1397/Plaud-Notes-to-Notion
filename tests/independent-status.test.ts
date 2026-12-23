@@ -28,12 +28,11 @@ it('exposes retained no-fallback failures in daemon pending/error status', async
     mocks.build.mockResolvedValue({ notion, plaud, labeler: { allowFallback: false,
       label: async () => { throw new Error('Synthetic subscription failure'); } } });
     const running = runDaemon({ store: new MemorySecretStore(), env, signal: controller.signal,
-      log: { info: () => {}, warn: () => {}, error: () => { controller.abort(); } } });
+      log: { verbose: false, info: () => {}, warn: () => {}, error: () => { controller.abort(); } } });
     await vi.advanceTimersByTimeAsync(1100);
     expect(await running).toBe(0);
     const record = loadState('fixture', env).files.synthetic;
     const status = readStatus(env).fixture;
-    console.log(JSON.stringify({ record, status, createdRows: notion.rows.length }));
     expect(record.status).toBe('pending');
     expect(notion.rows).toHaveLength(0);
     expect(status.pending).toBe(1);

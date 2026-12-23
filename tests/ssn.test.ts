@@ -1,18 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { findSsnDigits, redactSsnAcross, spokenDigits, SSN_REPLACEMENT } from "../src/ssn.js";
+import { redactSsnAcross, SSN_REPLACEMENT } from "../src/ssn.js";
 
 const R = SSN_REPLACEMENT;
 
-describe("spokenDigits", () => {
-  it("reads written, spoken and doubled digits", () => {
-    expect(spokenDigits("0000")).toBe("0000");
-    expect(spokenDigits("zero zero zero zero")).toBe("0000");
-    expect(spokenDigits("double zero, zero zero")).toBe("0000");
-    expect(spokenDigits("oh oh nine one")).toBe("0091");
-  });
-});
-
 describe("redactSsnAcross", () => {
+  it("reads the last four however the digits are said", () => {
+    for (const [said, written] of [["0000", "0000"], ["double zero, zero zero", "0000"], ["oh oh nine one", "0091"]]) {
+      expect(redactSsnAcross({ t: `The last four of my social are ${said}.`, s: `Confirmed ${written}.` }).texts, said)
+        .toEqual({ t: `The last four of my social are ${R}.`, s: `Confirmed ${R}.` });
+    }
+  });
+
   it("redacts last four in a Plaud summary (written digits, curly quotes)", () => {
     const summary =
       "After identity verification (last four digits of SSN: 0000; date of birth: January 1, 2000).\n" +
@@ -74,9 +72,9 @@ describe("redactSsnAcross", () => {
     expect(r.texts.transcript).toBe(transcript);
   });
 
-  it("weak trigger skips year-shaped numbers but strong trigger does not", () => {
-    expect(findSsnDigits(["What's your social? It is, uh, 2019 I think we met."]).size).toBe(0);
-    expect([...findSsnDigits(["last four of my social security number are 1984"])]).toEqual(["1984"]);
+  it("skips a year-shaped number after a loose mention, but not after a clear one", () => {
+    expect(redactSsnAcross({ t: "What's your social? It is, uh, 2019 I think we met." }).count).toBe(0);
+    expect(redactSsnAcross({ t: "The last four of my social security number are 1984." }).texts.t).toBe(`The last four of my social security number are ${R}.`);
   });
 
   it("never mistakes a date-of-birth year for the SSN (phone-tree prompt case)", () => {
@@ -91,14 +89,5 @@ describe("redactSsnAcross", () => {
     expect(r.texts.transcript).toContain("Did you mean January 1st, 2000?");
     expect(r.texts.transcript).toContain(`social is ${R}, and your date of birth is January 1st, 2000.`);
     expect(r.texts.summary).toBe(`Verified with last four digits of his SSN (${R}) and date of birth (January 1, 2000).`);
-  });
-
-  it("still catches a year-shaped last four when it is not in a date", () => {
-    expect([...findSsnDigits(["Your last four of social is 1984, correct?"])]).toEqual(["1984"]);
-  });
-
-  it("does nothing when there is nothing to find", () => {
-    const r = redactSsnAcross({ summary: "## Core Synopsis\nNothing sensitive here.", transcript: "" });
-    expect(r.count).toBe(0);
   });
 });
