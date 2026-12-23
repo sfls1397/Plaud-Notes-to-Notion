@@ -133,7 +133,7 @@ it("each route takes the newest on its own catalog when the subscription is at i
   const r = resolver('case "$2" in claude) echo claude-haiku-9-1;; claude-api) echo claude-haiku-9-3;; esac');
   const c = fakeClaude(r.env, true);
   const api = apiStub();
-  const labeler = new ClaudeLabeler({ model: "haiku", env: c.env, apiKey: "k", apiBaseUrl: "https://a.test", fetchImpl: api.fetchImpl, log: () => {} });
+  const labeler = new ClaudeLabeler({ model: "Haiku", env: c.env, apiKey: "k", apiBaseUrl: "https://a.test", fetchImpl: api.fetchImpl, log: () => {} });
   await expect(labeler.label(INPUT)).resolves.toEqual({ participants: ["From The API"] });
   expect(c.ran()).toEqual(["claude-haiku-9-1"]);
   expect(api.models).toEqual(["claude-haiku-9-3"]);

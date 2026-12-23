@@ -76,6 +76,7 @@ it.each(["once", "replay"])("%s refuses a profile that is disabled or has ingest
     addRecordings();
     expect(await main([command, "--profile", "fixture", ...(command === "replay" ? replayWindow() : [])])).toBe(1);
   }
+  expect(mocks.build).not.toHaveBeenCalled();
   expect(labeler.calls).toHaveLength(0);
   expect(notion.rows).toHaveLength(0);
 });

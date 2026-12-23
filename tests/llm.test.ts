@@ -44,8 +44,11 @@ describe("AnthropicLabeler", () => {
     const out = await labeler.label(INPUT);
     expect(url).toBe("https://api.test/v1/messages");
     expect(headers["x-api-key"]).toBe("k");
+    expect(headers["anthropic-version"]).toBe("2023-06-01");
     expect(body.model).toBe("claude-haiku-5-5");
     expect(body.output_config).toEqual({ effort: "high" });
+    expect(body.max_tokens).toBe(8192);
+    expect(body.tools).toMatchObject([{ name: "plaud_labels" }]);
     expect(body.tool_choice).toEqual({ type: "auto" });
     expect(out.participants).toEqual(["Sam", "Dana - Acme"]);
   });

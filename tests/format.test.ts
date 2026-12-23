@@ -37,8 +37,8 @@ describe("cleanSummaryMarkdown (Zap steps 3–5)", () => {
   });
 
   it("drops the PLAUD NOTE banner, Plaud image embeds and dividers", () => {
-    const raw = "PLAUD NOTE\n## Title\n![mind map](\n permanent/abc/img.png)\n\nText\n\n---\n\nMore\n> **Label:**";
-    expect(cleanSummaryMarkdown(raw)).toBe("## Title\nText\nMore\n**Label:**");
+    const raw = "PLAUD NOTE\n## Title\n![mind map](\n permanent/abc/img.png)\n\nText\n\n---\n\nMore (\"yes\") —\"no\"\n> **Label:**";
+    expect(cleanSummaryMarkdown(raw)).toBe("## Title\nText\nMore (“yes”) —“no”\n**Label:**");
   });
 
   it("merges consecutive quote lines like the Zap, with list lines as the quote's children", () => {

@@ -176,6 +176,7 @@ describe("runIngest", () => {
     for (let i = 0; i < cycles; i++) expect(await runIngest(d)).toMatchObject({ pending: 3, errors: [] });
     expect(calls).toBe(cycles);
     expect(d.notion.rows).toHaveLength(0);
+    expect(Object.values(d.state.files).map((f) => f.llmAttempts)).toEqual([0]);
     d.labeler.label = FakeLabeler.prototype.label.bind(d.labeler);
     expect((await runIngest(d)).written).toHaveLength(3);
     expect(Object.values(d.state.files).every((f) => f.labelSource === "llm")).toBe(true);

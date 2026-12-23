@@ -127,12 +127,12 @@ class LintStep(unittest.TestCase):
     def test_a_grown_baseline_a_changed_rule_a_reworded_note_and_an_unreadable_file_fail(self):
         data = json.loads((self.dir / '.lint/baseline.json').read_text())
         data['findings'][0]['count'] += 1
+        self.blocked({'.lint/baseline.json': json.dumps(data, indent=1) + '\n'}, ['the baseline grew'])
         self.blocked({
-            '.lint/baseline.json': json.dumps(data, indent=1) + '\n',
             '.lint/ruff.toml': (ROOT / '.lint/ruff.toml').read_text() + '\n# widened\n',
             'src/legacy.ts': 'export const legacy: number = "text";\n// an old note, reworded\nexport const kept = 1;\n',
             'src/broken.ts': 'export const = ;\n',
-        }, ['the baseline grew', 'lint-policy-review', 'comments no-comment src/legacy.ts:2', 'comments unreadable-javascript src/broken.ts'])
+        }, ['lint-policy-review', 'comments no-comment src/legacy.ts:2', 'comments unreadable-javascript src/broken.ts'])
 
     def test_the_commit_hook_passes_a_held_line_and_blocks_a_staged_comment_and_lint_finding(self):
         self.write({'src/legacy.ts': '\nexport const legacy: number = "text";\n// an old note\nexport const kept = 1;\n'})

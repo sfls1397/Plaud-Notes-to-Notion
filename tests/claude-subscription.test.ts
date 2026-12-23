@@ -34,7 +34,9 @@ process.stdin.resume();
 process.stdin.on("end", () => {
   fs.appendFileSync(${JSON.stringify(path.join(dir, "calls"))}, "x");
   fs.writeFileSync(${JSON.stringify(path.join(dir, "seen.json"))}, JSON.stringify({ args: process.argv.slice(2), env: process.env }));
-  if (script.init !== null) console.log(JSON.stringify({ type: "system", subtype: "init", apiKeySource: "none", model: "${HAIKU}", ...script.init }));
+  const init = { type: "system", subtype: "init", apiKeySource: "none", model: "${HAIKU}", ...script.init };
+  if (init.apiKeySource === null) delete init.apiKeySource;
+  if (script.init !== null) console.log(JSON.stringify(init));
   console.log(JSON.stringify(script.error
     ? { type: "result", is_error: true, result: script.error }
     : { type: "result", is_error: false, result: "", structured_output: { participants: ["Dana - Acme"] }, modelUsage: script.usage ?? { "${HAIKU}": {} } }));
@@ -60,7 +62,7 @@ describe("labels on the Claude subscription", () => {
     claude();
     const secrets = {
       ANTHROPIC_API_KEY: "fixture", ANTHROPIC_API_KEY_PETER: "fixture", ANTHROPIC_AUTH_TOKEN: "fixture", ANTHROPIC_BASE_URL: "http://example.invalid",
-      CLAUDE_CODE_OAUTH_TOKEN: "fixture", CLAUDE_CODE_USE_BEDROCK: "1", AWS_ACCESS_KEY_ID: "fixture", NOTION_TOKEN: "fixture"
+      CLAUDE_CODE_OAUTH_TOKEN: "fixture", CLAUDE_CODE_USE_BEDROCK: "1", AWS_ACCESS_KEY_ID: "fixture", NOTION_TOKEN: "fixture", FIXTURE_UNLISTED: "fixture"
     };
     const fetchImpl = (async () => { throw new Error("the API was called"); }) as unknown as typeof fetch;
     const own = createLabeler({ model: HAIKU, effort: "high", openaiBaseUrl: "https://example.invalid", anthropicBaseUrl: "https://example.invalid",
@@ -78,7 +80,7 @@ describe("labels on the Claude subscription", () => {
 
   it("refuses for good, without the API, a reply not shown to be Haiku on the subscription", async () => {
     const refused: Script[] = [
-      { init: { apiKeySource: "ANTHROPIC_API_KEY" } }, { init: null },
+      { init: { apiKeySource: "ANTHROPIC_API_KEY" } }, { init: { apiKeySource: null } }, { init: null },
       { init: { model: "claude-sonnet-5-5" } }, { usage: { "claude-opus-5-5": {} } }
     ];
     for (const script of refused) {
