@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.17
+
+- A secret that follows the scheme word in `Authorization: Bearer <token>` (also `Basic` and `Token`) is now redacted from error messages and logs when the token has no known prefix. Before this, the scheme word was hidden and the token stayed visible.
+- Each Claude reply that labels a recording being written now leaves one `plaud-labels` receipt through `model-versions record`: the model that answered, the billing route (`subscription` or `api`) and the recording id, marked `fallback` for the usage-limit API fallback. A dry run or a failed call writes none.
+- README Deploy: the loaded service respawns the daemon within seconds of its `SIGTERM` even while disabled, so boot it out as soon as the old process exits.
+
 ## 1.2.16
 
 - `once` refuses a profile that is disabled or has ingest off with `{"outcome": "profile-off"}` and exit code 1, before it builds anything, reads Plaud or labels a recording, the same refusal `replay` has. Before this, a manual `once` run could label recordings for a disabled profile.

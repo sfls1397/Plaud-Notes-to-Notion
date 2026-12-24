@@ -89,7 +89,13 @@ new Haiku release is used with no change here and no restart. If the resolver
 cannot answer, labeling stops with an error naming the route and family, the
 recording stays pending, and nothing falls back to another model, family or
 route. A full model id in `llmModel` is an explicit choice and is used as
-written. The Anthropic key (`anthropic`) is optional and
+written. When a Claude reply labels a recording that is being written (never on
+a dry run), the model that answered, its billing route and the recording id are
+recorded as one `plaud-labels` receipt with `model-versions record`, marked
+`fallback` when the usage-limit API fallback answered; `model-versions proof
+plaud-recordings --since <time>` reads them. A failed labeling call writes no
+receipt, and a failed receipt never changes the labels.
+The Anthropic key (`anthropic`) is optional and
 used only while the subscription is at its plan usage limit: the same model on
 the Anthropic Messages API for 15 minutes, then the subscription again. A
 session or 5-hour limit waits for the subscription; a server throttle or a bare
@@ -170,8 +176,8 @@ The running service is only ever the published npm package. After a change is
 merged: bump the version (`package.json`, `package-lock.json`, `CHANGELOG.md`),
 publish a GitHub Release (its workflow tests, then publishes to npm), and verify the exact tarball is available. On the Mac, take the Mini install lock. Drain the running daemon before replacing its package:
 
-1. Disable the service with `launchctl disable gui/$(id -u)/com.plaud-notes-to-notion` to hold new launches. Confirm the current service child that runs the global Plaud CLI and send that Node process `SIGTERM`. Its handler lets an active unit finish. Wait for the old Node process to exit, its daemon lock to be released and no replacement to start.
-2. Boot out the idle service, then run `npm install -g plaud-notes-to-notion@<version>` into the existing prefix. If the drain cannot be verified, stop the deploy. The LaunchAgent's shutdown timeout can interrupt a unit, so a forced restart is unsafe while it is active.
+1. Disable the service with `launchctl disable gui/$(id -u)/com.plaud-notes-to-notion` to hold new launches. Confirm the current service child that runs the global Plaud CLI and send that Node process `SIGTERM`. Its handler lets an active unit finish. Wait for that old Node process to exit. `disable` does not stop the loaded service, so `KeepAlive` starts a replacement daemon within seconds: do not wait for none to start.
+2. As soon as the old process has exited, run `launchctl bootout gui/$(id -u)/com.plaud-notes-to-notion`, so the replacement has as little time as possible to start on a recording. Confirm `pgrep -fl '[p]laud-notes-to-notion(\.js)? run'` prints nothing (no daemon, `infisical run` or `infisical-run` wrapper is left), then run `npm install -g plaud-notes-to-notion@<version>` into the existing prefix. If the drain cannot be verified, stop the deploy. The LaunchAgent's shutdown timeout can interrupt a unit, so a forced restart is unsafe while it is active.
 3. Enable and load the same LaunchAgent, verify the new running process and version, then release the install lock.
 
 Use the published package for deployment. Build from a checkout for development.
@@ -193,7 +199,7 @@ tail -f ~/Library/Logs/plaud-notes-to-notion.log
 
 `replay` writes the recordings Plaud made inside one window that the daemon never wrote, for example after an outage. `--from` and `--to` are both required, are ISO date-times with an offset (a bare date is refused), and cover `--from` up to but not including `--to`, at most 62 days. The window is checked against each recording's start time, so no recording outside it is read.
 
-It takes the same lock as the daemon, so it will not run while the daemon is running and exits with `{"outcome": "locked"}` without reading or writing anything. Drain the service first, as in Deploy, then run `replay`, then enable the service again. A recording the daemon already wrote, or the baseline marked as handled before the cutover, is counted and skipped, so a second run of the same window writes nothing. A Notion row at the same minute with the same title is reused, never doubled. A profile that is disabled or has ingest off is refused with `{"outcome": "profile-off"}` before it takes the lock or builds anything. A profile that never completed its baseline is refused with `{"outcome": "no-baseline"}`, and a window that starts before the profile's `startAfter` or more than 45 days ago (the time the daemon keeps its record of handled recordings) is refused with `{"outcome": "window-too-old"}`, so a recording handled earlier is never forgotten and written twice. `--dry-run` labels but writes no row and saves no state.
+It takes the same lock as the daemon, so it will not run while the daemon is running and exits with `{"outcome": "locked"}` without reading or writing anything. Drain and boot out the service first, as in Deploy (without the install), then run `replay`, then enable and load the service again. A recording the daemon already wrote, or the baseline marked as handled before the cutover, is counted and skipped, so a second run of the same window writes nothing. A Notion row at the same minute with the same title is reused, never doubled. A profile that is disabled or has ingest off is refused with `{"outcome": "profile-off"}` before it takes the lock or builds anything. A profile that never completed its baseline is refused with `{"outcome": "no-baseline"}`, and a window that starts before the profile's `startAfter` or more than 45 days ago (the time the daemon keeps its record of handled recordings) is refused with `{"outcome": "window-too-old"}`, so a recording handled earlier is never forgotten and written twice. `--dry-run` labels but writes no row and saves no state.
 
 The output is counts only (`listed`, `inWindow`, `alreadyHandled`, `checked`, `written`, `pending`, `errors`). No title, id, participant name or error text is in the output or the log. A failure such as an expired sign-in still reaches the command line as an ordinary redacted error message. It exits 1 if any recording failed or the run did not happen.
 

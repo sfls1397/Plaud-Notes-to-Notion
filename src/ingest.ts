@@ -163,7 +163,8 @@ async function processOne(deps: IngestDeps, file: PlaudFileListing, st: FileStat
         plaudTitle: prepared.plaudTitle,
         summaryMarkdown: prepared.summaryMarkdown,
         transcriptText: prepared.transcriptText,
-        knownParticipants: notionSchema.participantOptions
+        knownParticipants: notionSchema.participantOptions,
+        recordingId: deps.dryRun ? undefined : file.id
       });
       st.participants = cleanParticipants(labels.participants, deps.owner);
       st.labelSource = "llm";

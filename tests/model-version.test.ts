@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { AnthropicLabeler, ClaudeLabeler, createLabeler, resetClaudeApiHold } from "../src/llm.js";
-import { describeModel, ModelResolveError, resolveModel } from "../src/model-version.js";
+import { describeModel, ModelResolveError, recordEffectiveModel, resolveModel } from "../src/model-version.js";
 import { runIngest } from "../src/ingest.js";
 import { emptyState } from "../src/state.js";
 import { FakeNotion, FakePlaud } from "./fakes.js";
@@ -58,8 +58,9 @@ process.stdin.on("end", () => {
 function apiStub() {
   const models: string[] = [];
   const fetchImpl = (async (_url: string, init?: RequestInit) => {
-    models.push(JSON.parse(String(init?.body)).model);
-    return new Response(JSON.stringify({ content: [{ type: "tool_use", name: "plaud_labels", input: { participants: ["From The API"] } }] }));
+    const { model } = JSON.parse(String(init?.body));
+    models.push(model);
+    return new Response(JSON.stringify({ model, content: [{ type: "tool_use", name: "plaud_labels", input: { participants: ["From The API"] } }] }));
   }) as unknown as typeof fetch;
   return { models, fetchImpl };
 }
@@ -121,6 +122,21 @@ describe.each(["claude", "claude-api"] as const)("labels on the %s route", (rout
     expect([used(), other()]).toEqual([[], []]);
   });
 
+  it("leave one receipt naming the model that answered, only for a recording being processed", async () => {
+    const { r, labeler } = setup("echo claude-haiku-9-1");
+    await labeler.label(INPUT);
+    await labeler.label({ ...INPUT, recordingId: "synthetic-recording" });
+    const billing = route === "claude" ? "subscription" : "api";
+    expect(r.calls().filter((call) => call.startsWith("record"))).toEqual([
+      `record plaud-labels --source plaud --billing ${billing} --effective claude-haiku-9-1 --request synthetic-recording`
+    ]);
+  });
+
+  it("keep the labels when the receipt command cannot even start", async () => {
+    const env = { TOOLBOX_MODEL_VERSIONS_BIN: "/etc/hosts/not-a-folder" };
+    await expect(recordEffectiveModel({ billing: "api", models: ["claude-haiku-9-1"] }, "synthetic-recording", env)).resolves.toBeUndefined();
+  });
+
   it("keep an explicitly named model and never ask the resolver", async () => {
     const { r, labeler, used } = setup("echo claude-haiku-9-9", "claude-haiku-4-5");
     await labeler.label(INPUT);
@@ -134,12 +150,27 @@ it("each route takes the newest on its own catalog when the subscription is at i
   const c = fakeClaude(r.env, true);
   const api = apiStub();
   const labeler = new ClaudeLabeler({ model: "Haiku", env: c.env, apiKey: "k", apiBaseUrl: "https://a.test", fetchImpl: api.fetchImpl, log: () => {} });
-  await expect(labeler.label(INPUT)).resolves.toEqual({ participants: ["From The API"] });
+  await expect(labeler.label({ ...INPUT, recordingId: "synthetic-recording" })).resolves.toEqual({ participants: ["From The API"] });
   expect(c.ran()).toEqual(["claude-haiku-9-1"]);
   expect(api.models).toEqual(["claude-haiku-9-3"]);
+  expect(r.calls().filter((call) => call.startsWith("record"))).toEqual([
+    "record plaud-labels --source plaud --billing api --effective claude-haiku-9-3 --attempt fallback --request synthetic-recording"
+  ]);
 });
 
 describe("ingest", () => {
+  it("names the recording to the labeler only when it is being written", async () => {
+    const seen: Array<string | undefined> = [];
+    for (const dryRun of [true, false]) {
+      const plaud = new FakePlaud();
+      plaud.add({ id: "synthetic" });
+      await runIngest({ profile: "fixture", owner: "Alex Example", startAfter: new Date("2026-09-26T00:00:00Z"),
+        plaud, notion: new FakeNotion(), state: emptyState(), dryRun, save: () => {}, log: () => {},
+        labeler: { label: async (input) => { seen.push(input.recordingId); return { participants: [] }; } } });
+    }
+    expect(seen).toEqual([undefined, "synthetic"]);
+  });
+
   it("stops and keeps the recording pending instead of writing unlabeled rows when the family cannot be resolved", async () => {
     const r = resolver("echo 'catalog missing' >&2; exit 2");
     const c = fakeClaude(r.env);

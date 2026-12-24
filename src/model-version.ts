@@ -74,6 +74,25 @@ export function launchModel(route: ModelRoute, configured: string, env: NodeJS.P
   return isModelFamily(configured) ? resolveModel(route, configured.trim().toLowerCase() as ModelFamily, env) : Promise.resolve(configured);
 }
 
+export interface ModelAnswer {
+  billing: "subscription" | "api";
+  models: string[];
+  attempt?: "fallback";
+}
+
+export function recordEffectiveModel(answer: ModelAnswer, recordingId: string | undefined, env: NodeJS.ProcessEnv = process.env): Promise<void> {
+  const models = answer.models.filter(Boolean);
+  if (!recordingId || !models.length) return Promise.resolve();
+  const args = ["record", "plaud-labels", "--source", "plaud", "--billing", answer.billing,
+    ...(models.length === 1 ? ["--effective", models[0]] : ["--models", ...models]),
+    ...(answer.attempt ? ["--attempt", answer.attempt] : []),
+    "--request", recordingId];
+  const childEnv = Object.fromEntries(Object.entries(env).filter(([name]) => ENV_KEEP.test(name)));
+  return new Promise<void>((resolve) => {
+    execFile(resolverBinary(env), args, { env: childEnv, timeout: TIMEOUT_MS, killSignal: "SIGKILL" }, () => resolve());
+  }).catch(() => undefined);
+}
+
 export async function describeModel(route: ModelRoute, configured: string, env: NodeJS.ProcessEnv = process.env): Promise<string> {
   return isModelFamily(configured) ? `${configured} -> ${await launchModel(route, configured, env)}` : configured;
 }
