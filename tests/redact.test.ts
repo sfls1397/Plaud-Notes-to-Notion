@@ -16,6 +16,13 @@ it("hides keys and tokens, whatever the profile suffix or separator", () => {
   expect(redactSecrets(`request with ${bareKey} failed`)).not.toContain(bareKey);
 });
 
+it("hides an unprefixed token that follows the Authorization scheme word", () => {
+  for (const [header, scheme] of [["Authorization: ", "Bearer "], ["authorization=", "Basic "], ['"Authorization":"', "Token "]]) {
+    expect(redactSecrets(`${header}${scheme}syntheticvalue`)).toBe(`${header}${scheme}[REDACTED]`);
+  }
+  expect(redactSecrets("Authorization: syntheticvalue")).toBe("Authorization: [REDACTED]");
+});
+
 it("stays fast and still redacts after a long run of repeated names", () => {
   for (const name of NAMES) {
     const repeated = `${name}_`.repeat(22000);

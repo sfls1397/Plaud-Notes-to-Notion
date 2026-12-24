@@ -24,6 +24,7 @@ export interface ClaudeSubscriptionRequest {
   schema: object;
   timeoutMs?: number;
   effort?: "low" | "medium" | "high";
+  answeredBy?: (models: string[]) => void;
 }
 
 export function subscriptionEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
@@ -103,6 +104,10 @@ function limitError(kind: "plan" | "window"): ClaudeSubscriptionError {
     : new ClaudeSubscriptionError("Claude subscription session limit", true, false);
 }
 
+function modelsUsed(result: Record<string, unknown> | undefined): string[] {
+  return Object.keys((result?.modelUsage as Record<string, unknown> | undefined) || {});
+}
+
 export function readReply(model: string, code: number | null, stdout: string, stderr: string): string {
   const { init, result } = eventsOf(stdout);
   if (result?.is_error) {
@@ -123,7 +128,7 @@ export function readReply(model: string, code: number | null, stdout: string, st
   if (init.model !== model) {
     throw new ClaudeSubscriptionError("Claude Code ran a different model than requested; reply refused");
   }
-  const used = Object.keys((result.modelUsage as Record<string, unknown> | undefined) || {});
+  const used = modelsUsed(result);
   if (used.some((name) => !HAIKU.test(name))) {
     throw new ClaudeSubscriptionError("Claude Code used a model other than Haiku; reply refused");
   }
@@ -189,7 +194,10 @@ export function claudeSubscription(request: ClaudeSubscriptionRequest, env: Node
       kill("SIGKILL");
       if (failure) return reject(failure);
       try {
-        resolve(readReply(request.model, code, Buffer.concat(out).toString("utf8"), Buffer.concat(err).toString("utf8")));
+        const stdout = Buffer.concat(out).toString("utf8");
+        const text = readReply(request.model, code, stdout, Buffer.concat(err).toString("utf8"));
+        request.answeredBy?.(modelsUsed(eventsOf(stdout).result));
+        resolve(text);
       } catch (error) {
         reject(error);
       }
