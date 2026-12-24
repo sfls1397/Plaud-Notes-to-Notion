@@ -88,9 +88,9 @@ export function recordEffectiveModel(answer: ModelAnswer, recordingId: string | 
     ...(answer.attempt ? ["--attempt", answer.attempt] : []),
     "--request", recordingId];
   const childEnv = Object.fromEntries(Object.entries(env).filter(([name]) => ENV_KEEP.test(name)));
-  return new Promise((resolve) => {
+  return new Promise<void>((resolve) => {
     execFile(resolverBinary(env), args, { env: childEnv, timeout: TIMEOUT_MS, killSignal: "SIGKILL" }, () => resolve());
-  });
+  }).catch(() => undefined);
 }
 
 export async function describeModel(route: ModelRoute, configured: string, env: NodeJS.ProcessEnv = process.env): Promise<string> {

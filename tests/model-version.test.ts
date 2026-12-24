@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { AnthropicLabeler, ClaudeLabeler, createLabeler, resetClaudeApiHold } from "../src/llm.js";
-import { describeModel, ModelResolveError, resolveModel } from "../src/model-version.js";
+import { describeModel, ModelResolveError, recordEffectiveModel, resolveModel } from "../src/model-version.js";
 import { runIngest } from "../src/ingest.js";
 import { emptyState } from "../src/state.js";
 import { FakeNotion, FakePlaud } from "./fakes.js";
@@ -130,6 +130,11 @@ describe.each(["claude", "claude-api"] as const)("labels on the %s route", (rout
     expect(r.calls().filter((call) => call.startsWith("record"))).toEqual([
       `record plaud-labels --source plaud --billing ${billing} --effective claude-haiku-9-1 --request synthetic-recording`
     ]);
+  });
+
+  it("keep the labels when the receipt command cannot even start", async () => {
+    const env = { TOOLBOX_MODEL_VERSIONS_BIN: "/etc/hosts/not-a-folder" };
+    await expect(recordEffectiveModel({ billing: "api", models: ["claude-haiku-9-1"] }, "synthetic-recording", env)).resolves.toBeUndefined();
   });
 
   it("keep an explicitly named model and never ask the resolver", async () => {
