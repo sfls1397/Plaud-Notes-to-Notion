@@ -79,7 +79,7 @@ to one Notion database; profiles differ only in *who* and *where*:
 `llmModel` picks the provider: `claude-*` or a bare Claude family word
 (`haiku`) → the Claude subscription through
 headless Claude Code (`~/.local/bin/claude`, signed in with `claude /login`, or
-`CLAUDE_SUBSCRIPTION_BIN`), anything else → OpenAI Responses API (key `openai`).
+`CLAUDE_SUBSCRIPTION_BIN`; when the Toolbox switchboard has put the Claude subscription on a second account, the run signs in from that account's folder), anything else → OpenAI Responses API (key `openai`).
 Default is `haiku`: the newest supported Claude Haiku, which the Toolbox resolver
 names for the route in use (`model-versions resolve claude haiku` for the
 subscription, `model-versions resolve claude-api haiku` for the API; found

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.18
+
+- Claude labels sign in from the account folder the Toolbox switchboard publishes (`~/.toolbox/switchboard/claude-accounts-in-use.json`, counted for 30 minutes), so they follow a second Claude subscription. With no file or no second account they use the default sign-in, as before.
+
 ## 1.2.17
 
 - A secret that follows the scheme word in `Authorization: Bearer <token>` (also `Basic` and `Token`) is now redacted from error messages and logs when the token has no known prefix. Before this, the scheme word was hidden and the token stayed visible.
