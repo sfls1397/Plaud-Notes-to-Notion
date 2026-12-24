@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { subscriptionEnv } from "../src/claude-subscription.js";
 import { CLAUDE_API_HOLD_MS, ClaudeLabeler, createLabeler, resetClaudeApiHold } from "../src/llm.js";
 
 const HAIKU = "claude-haiku-5-5";
@@ -166,5 +167,24 @@ describe("the Claude API only at the plan's usage limit", () => {
       expect(calls()).toBe(started + 2);
     }
     expect(apiModels).toEqual([]);
+  });
+});
+
+describe("the Claude account in use", () => {
+  it("signs in from the switchboard's account folder only while the file is fresh", () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "plaud-account-"));
+    const file = path.join(home, ".toolbox", "switchboard", "claude-accounts-in-use.json");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const write = (at: string, folder: string | null) => fs.writeFileSync(file, JSON.stringify({ at, "claude-sub": { folder } }));
+    const chosen = () => subscriptionEnv({ HOME: home, CLAUDE_CONFIG_DIR: "/somewhere/else" }).CLAUDE_CONFIG_DIR;
+
+    expect(chosen()).toBeUndefined();
+    write(new Date().toISOString(), "/accounts/second");
+    expect(chosen()).toBe("/accounts/second");
+    write(new Date(Date.now() - 31 * 60_000).toISOString(), "/accounts/second");
+    expect(chosen()).toBeUndefined();
+    write(new Date().toISOString(), null);
+    expect(chosen()).toBeUndefined();
+    fs.rmSync(home, { recursive: true, force: true });
   });
 });

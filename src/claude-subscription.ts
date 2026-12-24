@@ -9,6 +9,7 @@ const NOT_LIMIT = /not your usage limit|temporarily limiting requests/i;
 const PLAN_LIMIT = /hit your (?:(?:weekly|opus|sonnet|fable|haiku|usage credit|monthly spend)\s+)?limit\b|reached your (?:weekly |monthly )?usage limit|weekly limit|usage[_ ]limit|out of (?:extra )?usage\b|out of usage credits/i;
 const WINDOW_LIMIT = /\b\d+-hour limit\b|\bsession limit\b/i;
 const OUTPUT_BOUND = 8 * 1024 * 1024;
+const ACCOUNT_SHARED_MS = 30 * 60_000;
 
 export class ClaudeSubscriptionError extends Error {
   constructor(message: string, readonly usageLimit = false, readonly planLimit = false) {
@@ -27,6 +28,17 @@ export interface ClaudeSubscriptionRequest {
   answeredBy?: (models: string[]) => void;
 }
 
+export function accountFolder(home: string, now = Date.now()): string | undefined {
+  try {
+    const file = path.join(home, ".toolbox", "switchboard", "claude-accounts-in-use.json");
+    const shared = JSON.parse(fs.readFileSync(file, "utf8")) as { at?: string; "claude-sub"?: { folder?: unknown } };
+    const folder = shared["claude-sub"]?.folder;
+    return typeof folder === "string" && now - Date.parse(shared.at ?? "") <= ACCOUNT_SHARED_MS ? folder : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function subscriptionEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const out: NodeJS.ProcessEnv = {};
   for (const name of SUBSCRIPTION_ENV_KEEP) {
@@ -43,6 +55,8 @@ export function subscriptionEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.Pr
       out.LOGNAME ||= account;
     }
   }
+  const folder = accountFolder(out.HOME || os.homedir());
+  if (folder) out.CLAUDE_CONFIG_DIR = folder;
   return out;
 }
 
