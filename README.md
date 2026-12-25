@@ -242,4 +242,6 @@ After installing this build, `claude-side --service-billing plaud api` selects t
 
 While `~/.toolbox/switchboard/service-routes.json` (owner only, counted for 30 minutes) names a route for `plaud`, that route wins over this setting and the account folder: `claude-sub` or `claude-sub@<account>` labels on that subscription only, and `claude-api` or `claude-api@<account>` on that API key only (the profile or shared `ANTHROPIC_API_KEY`, or the variable the file names), with no fallback. A route change holds the remaining notes for the next cycle.
 
+The switchboard can also name `chatgpt-sub`, `chatgpt-api` or `grok-sub` for `plaud` in that file. Those run through Toolbox's `service-model` in place of Claude, and a route change holds the remaining work for the next run.
+
 The service also accepts a subscription-only setting: the file `~/.toolbox/claude-service-billing-plaud` holds exactly `claude-subscription-only` and a newline, owner-only (mode 0600). Labels then use the Claude subscription only. No Anthropic key is read, the Claude API is never called, and a subscription usage limit holds labeling instead of falling back to a paid call. Any other content, such as a free-text note, is refused as an invalid policy, so ingest stops visibly rather than guessing.
