@@ -302,8 +302,10 @@ export class ClaudeLabeler implements Labeler {
   private readonly subscription: ClaudeSubscriptionLabeler;
   private readonly api: AnthropicLabeler | null;
   private readonly now: () => number;
+  private readonly env: NodeJS.ProcessEnv;
 
   constructor(options: { model: string; env?: NodeJS.ProcessEnv; apiKey?: string; apiBaseUrl: string; fetchImpl?: typeof fetch; now?: () => number; log?: (line: string) => void; configDir?: string | null }) {
+    this.env = options.env || process.env;
     this.subscription = new ClaudeSubscriptionLabeler({ model: options.model, env: options.env, configDir: options.configDir });
     this.api = options.apiKey ? new AnthropicLabeler({ apiKey: options.apiKey, baseUrl: options.apiBaseUrl, model: options.model, env: options.env, fetchImpl: options.fetchImpl, attempt: "fallback" }) : null;
     this.now = options.now || Date.now;
@@ -341,6 +343,7 @@ export class ClaudeLabeler implements Labeler {
       if (!this.api || !(error instanceof LlmError) || !error.planLimit) {
         throw error;
       }
+      billingGuard("default", this.env)();
       claudeApiUntil = this.now() + CLAUDE_API_HOLD_MS;
       this.log("Claude subscription is at its usage limit: Claude API (same model) for the next 15 minutes, then the subscription again.");
       return this.labelWithApi(this.api, input);

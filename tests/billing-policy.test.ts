@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { parseConfig } from "../src/config.js";
 import { runIngest } from "../src/ingest.js";
-import { billingGuard, resetClaudeApiHold } from "../src/llm.js";
+import { billingGuard, ClaudeLabeler, LlmError, resetClaudeApiHold } from "../src/llm.js";
 import { labelerSelection } from "../src/service-engine.js";
 import { buildProfileRuntime } from "../src/runtime.js";
 import { MemorySecretStore } from "../src/secrets.js";
@@ -72,6 +72,24 @@ describe("the switchboard's route for Plaud", () => {
     expect(labelerSelection("claude-haiku-9-1", h.env)).toMatchObject({ subscriptionOnly: true, route: { configDir: "/accounts/second" } });
     publish(h.root, secondKey, new Date(Date.now() - 31 * 60_000).toISOString());
     expect(labelerSelection("claude-haiku-9-1", h.env).route).toBeUndefined();
+  });
+
+  it("does not fall back to the primary key once a route appears during a call", async () => {
+    const h = home();
+    const api = vi.fn();
+    const labeler = new ClaudeLabeler({ model: "claude-haiku-9-1", env: h.env, apiKey: "first", apiBaseUrl: "https://a.test", log: () => undefined });
+    Object.assign(labeler, {
+      api: { label: api },
+      subscription: { label: async () => { publish(h.root, secondKey); throw new LlmError("limit", true, true, true); } }
+    });
+    await expect(labeler.label({} as never)).rejects.toThrow("changed");
+    expect(api).not.toHaveBeenCalled();
+  });
+
+  it("waits on a named account that has no folder", () => {
+    const h = home();
+    publish(h.root, { route: "claude-sub@second", claude_config_dir: null });
+    expect(() => labelerSelection("claude-haiku-9-1", h.env)).toThrow("incomplete");
   });
 
   it("holds the notes instead of moving to another key or route", async () => {

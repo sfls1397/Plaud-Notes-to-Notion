@@ -91,7 +91,8 @@ export function switchboardRoute(env: NodeJS.ProcessEnv, now = Date.now()): Swit
   const [name, kind, account] = named;
   const configDir = account && kind === "sub" ? entry.claude_config_dir : null;
   const apiKeyName = account && kind === "api" ? entry.api_key_name : "ANTHROPIC_API_KEY";
-  if ((configDir !== null && (typeof configDir !== "string" || !path.isAbsolute(configDir)))
+  const folderMissing = configDir === null && account !== undefined && kind === "sub";
+  if (folderMissing || (configDir !== null && (typeof configDir !== "string" || !path.isAbsolute(configDir)))
       || typeof apiKeyName !== "string" || !API_KEY_NAME.test(apiKeyName)) {
     throw new ServiceModelError(`The switchboard route ${name} for this service is incomplete`);
   }
