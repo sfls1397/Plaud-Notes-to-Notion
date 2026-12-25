@@ -42,7 +42,7 @@ describe("runSync", () => {
   it("dry run changes nothing", async () => {
     const notion = new FakeNotion();
     notion.rows.push(row("s", "Summary", "New", []), row("t", "Transcript", "Old", []));
-    const r = await runSync({ profile: "p", notion, state: emptyState(), save: () => undefined, log: () => undefined, dryRun: true });
+    const r = await runSync({ profile: "p", notion, state: emptyState(), save: () => undefined, log: () => undefined, dryRun: true, now: () => new Date("2026-09-25T21:00:00Z") });
     expect(r.updated).toHaveLength(1);
     expect(notion.updates).toHaveLength(0);
   });
