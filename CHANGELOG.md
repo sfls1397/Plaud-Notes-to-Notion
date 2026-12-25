@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.2.19
 
+- The Toolbox switchboard can also put labels on the ChatGPT subscription, the ChatGPT API or Grok Build, through the Toolbox `service-model` command. With no route published they use the billing setting, as before.
 - The Toolbox switchboard can put Claude labels on either subscription or either API: a fresh `~/.toolbox/switchboard/service-routes.json` entry for `plaud` wins over the billing setting, with no fallback to another key or route.
 - A stop signal (boot out or `SIGTERM`) now ends the daemon after the recording in hand. It starts no next recording and begins no new rows; a recording labeled during the stop is written on the next start without labeling it again. Before this, a stop let the whole poll finish.
 - The example LaunchAgent sets `ExitTimeOut` 60, the most launchd allows a user agent (the default is 5), and `install-launchagent.sh` waits for the old job to exit before loading the new one, so a boot out alone drains the daemon.
