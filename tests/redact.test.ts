@@ -37,6 +37,20 @@ it("hides an Authorization token that is quoted, escaped, named or under ApiKey"
   }
 });
 
+it("hides the token when a second rule also matches inside the same header", () => {
+  for (const header of ["Authorization: ApiKey Bearer ", "Authorization: ApiKey refresh_token: ", "Authorization: \\\"Token access_token='"]) {
+    expect(redactSecrets(`${header}syntheticvalue`)).not.toContain("syntheticvalue");
+  }
+});
+
+it("stays fast on a quoted parameter that never closes", () => {
+  for (const after of ["", ", nonce", ' expired"', "}"]) {
+    const started = performance.now();
+    redactSecrets(`Authorization: Token token="${"a".repeat(40)}${after}`);
+    expect(performance.now() - started).toBeLessThan(1000);
+  }
+});
+
 it("stays fast and still redacts after a long run of repeated names", () => {
   for (const name of NAMES) {
     const repeated = `${name}_`.repeat(22000);
