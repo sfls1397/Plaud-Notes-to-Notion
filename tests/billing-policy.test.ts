@@ -4,7 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import { parseConfig } from "../src/config.js";
 import { runIngest } from "../src/ingest.js";
-import { billingGuard, resetClaudeApiHold } from "../src/llm.js";
+import { billingGuard, ClaudeLabeler, LlmError, resetClaudeApiHold } from "../src/llm.js";
+import { labelerSelection } from "../src/service-engine.js";
 import { buildProfileRuntime } from "../src/runtime.js";
 import { MemorySecretStore } from "../src/secrets.js";
 import { emptyState } from "../src/state.js";
@@ -53,6 +54,54 @@ process.stdin.on("end", () => {
   return { env: { CLAUDE_SUBSCRIPTION_BIN: bin, TOOLBOX_MODEL_VERSIONS_BIN: resolver } as NodeJS.ProcessEnv,
     ran: () => (fs.existsSync(record) ? fs.readFileSync(record, "utf8").split("\n").filter(Boolean) : []) };
 }
+
+function publish(root: string, entry: object, at = new Date().toISOString()) {
+  const file = path.join(root, ".toolbox", "switchboard", "service-routes.json");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ version: 1, at, services: { plaud: entry } }), { mode: 0o600 });
+}
+
+describe("the switchboard's route for Plaud", () => {
+  const secondKey = { route: "claude-api@second", api_key_name: "ANTHROPIC_SECOND_API_KEY" };
+
+  it("wins over the billing setting and picks the account or key", () => {
+    const h = home("claude-subscription-only\n");
+    publish(h.root, secondKey);
+    expect(labelerSelection("claude-haiku-9-1", h.env)).toMatchObject({ claudeApi: true, route: { apiKeyName: "ANTHROPIC_SECOND_API_KEY" } });
+    publish(h.root, { route: "claude-sub@second", claude_config_dir: "/accounts/second" });
+    expect(labelerSelection("claude-haiku-9-1", h.env)).toMatchObject({ subscriptionOnly: true, route: { configDir: "/accounts/second" } });
+    publish(h.root, secondKey, new Date(Date.now() - 31 * 60_000).toISOString());
+    expect(labelerSelection("claude-haiku-9-1", h.env).route).toBeUndefined();
+  });
+
+  it("does not fall back to the primary key once a route appears during a call", async () => {
+    const h = home();
+    const api = vi.fn();
+    const labeler = new ClaudeLabeler({ model: "claude-haiku-9-1", env: h.env, apiKey: "first", apiBaseUrl: "https://a.test", log: () => undefined });
+    Object.assign(labeler, {
+      api: { label: api },
+      subscription: { label: async () => { publish(h.root, secondKey); throw new LlmError("limit", true, true, true); } }
+    });
+    await expect(labeler.label({} as never)).rejects.toThrow("changed");
+    expect(api).not.toHaveBeenCalled();
+  });
+
+  it("waits on a named account that has no folder", () => {
+    const h = home();
+    publish(h.root, { route: "claude-sub@second", claude_config_dir: null });
+    expect(() => labelerSelection("claude-haiku-9-1", h.env)).toThrow("incomplete");
+  });
+
+  it("holds the notes instead of moving to another key or route", async () => {
+    const h = home();
+    publish(h.root, secondKey);
+    await expect(runtimeFor(h.env, { anthropic: "first-fixture" })).rejects.toThrow("ANTHROPIC_SECOND_API_KEY is not delivered");
+    const guard = billingGuard("api", h.env, "claude-api@second");
+    expect(guard).not.toThrow();
+    publish(h.root, { route: "claude-api" });
+    expect(guard).toThrow("billing policy changed");
+  });
+});
 
 async function runtimeFor(env: NodeJS.ProcessEnv, secrets: Record<string, string>) {
   const store = new MemorySecretStore();

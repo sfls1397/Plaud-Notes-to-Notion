@@ -1,7 +1,7 @@
 import { ClaudeSubscriptionError, claudeSubscription } from "./claude-subscription.js";
 import { isAnthropicModel, LLM_TRANSCRIPT_CHARS } from "./constants.js";
 import { launchModel, recordEffectiveModel } from "./model-version.js";
-import { claudeBilling, selectionBilling, serviceModel, ServiceModelError, type ClaudeBilling, type ServiceSelection } from "./service-engine.js";
+import { claudeBilling, selectionBilling, switchboardRoute, serviceModel, ServiceModelError, type ClaudeBilling, type ServiceSelection } from "./service-engine.js";
 
 export interface RecordingLabels {
   participants: string[];
@@ -41,15 +41,17 @@ export class LabelerPolicyHold extends LlmError {
   }
 }
 
-export function billingGuard(built: ClaudeBilling, env: NodeJS.ProcessEnv): () => void {
+export function billingGuard(built: ClaudeBilling, env: NodeJS.ProcessEnv, route: string | null = null): () => void {
   return () => {
     let current: ClaudeBilling;
+    let chosen: string | null;
     try {
       current = claudeBilling(env);
+      chosen = switchboardRoute(env)?.route ?? null;
     } catch {
       throw new LabelerPolicyHold("Claude billing policy is unreadable or invalid; notes wait");
     }
-    if (current !== built) {
+    if (current !== built || chosen !== route) {
       throw new LabelerPolicyHold("Claude billing policy changed during the poll; notes wait for the next cycle");
     }
   };
@@ -57,7 +59,7 @@ export function billingGuard(built: ClaudeBilling, env: NodeJS.ProcessEnv): () =
 
 export function labelerGuard(model: string, selection: ServiceSelection | undefined, env: NodeJS.ProcessEnv): (() => void) | undefined {
   if (!selection || selection.engine !== "claude" || !isAnthropicModel(model)) return undefined;
-  return billingGuard(selectionBilling(selection), env);
+  return billingGuard(selectionBilling(selection), env, selection.route?.route ?? null);
 }
 
 const SCHEMA = {
@@ -191,6 +193,7 @@ export class ClaudeSubscriptionLabeler implements Labeler {
       model: string;
       env?: NodeJS.ProcessEnv;
       timeoutMs?: number;
+      configDir?: string | null;
     }
   ) {}
 
@@ -207,6 +210,7 @@ export class ClaudeSubscriptionLabeler implements Labeler {
           prompt: buildLabelPrompt(input),
           schema: SCHEMA,
           timeoutMs: this.options.timeoutMs,
+          configDir: this.options.configDir,
           answeredBy: (used) => { models = used; }
         },
         env
@@ -298,9 +302,11 @@ export class ClaudeLabeler implements Labeler {
   private readonly subscription: ClaudeSubscriptionLabeler;
   private readonly api: AnthropicLabeler | null;
   private readonly now: () => number;
+  private readonly env: NodeJS.ProcessEnv;
 
-  constructor(options: { model: string; env?: NodeJS.ProcessEnv; apiKey?: string; apiBaseUrl: string; fetchImpl?: typeof fetch; now?: () => number; log?: (line: string) => void }) {
-    this.subscription = new ClaudeSubscriptionLabeler({ model: options.model, env: options.env });
+  constructor(options: { model: string; env?: NodeJS.ProcessEnv; apiKey?: string; apiBaseUrl: string; fetchImpl?: typeof fetch; now?: () => number; log?: (line: string) => void; configDir?: string | null }) {
+    this.env = options.env || process.env;
+    this.subscription = new ClaudeSubscriptionLabeler({ model: options.model, env: options.env, configDir: options.configDir });
     this.api = options.apiKey ? new AnthropicLabeler({ apiKey: options.apiKey, baseUrl: options.apiBaseUrl, model: options.model, env: options.env, fetchImpl: options.fetchImpl, attempt: "fallback" }) : null;
     this.now = options.now || Date.now;
     this.log = options.log || ((line) => process.stderr.write(`${line}\n`));
@@ -337,6 +343,7 @@ export class ClaudeLabeler implements Labeler {
       if (!this.api || !(error instanceof LlmError) || !error.planLimit) {
         throw error;
       }
+      billingGuard("default", this.env)();
       claudeApiUntil = this.now() + CLAUDE_API_HOLD_MS;
       this.log("Claude subscription is at its usage limit: Claude API (same model) for the next 15 minutes, then the subscription again.");
       return this.labelWithApi(this.api, input);
@@ -353,9 +360,10 @@ export function createLabeler(options: {
   anthropicBaseUrl: string;
   fetchImpl?: typeof fetch;
   env?: NodeJS.ProcessEnv;
+  configDir?: string | null;
 }): Labeler {
   if (isAnthropicModel(options.model)) {
-    return new ClaudeLabeler({ model: options.model, env: options.env, apiKey: options.anthropicKey, apiBaseUrl: options.anthropicBaseUrl, fetchImpl: options.fetchImpl });
+    return new ClaudeLabeler({ model: options.model, env: options.env, apiKey: options.anthropicKey, apiBaseUrl: options.anthropicBaseUrl, fetchImpl: options.fetchImpl, configDir: options.configDir });
   }
   if (!options.openaiKey) {
     throw new LlmError(`No OpenAI API key for model ${options.model}`, false);

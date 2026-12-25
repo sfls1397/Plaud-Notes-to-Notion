@@ -11,6 +11,7 @@ export interface ServiceSelection {
   readonly generation: string;
   readonly claudeApi?: true;
   readonly subscriptionOnly?: true;
+  readonly route?: SwitchboardRoute;
 }
 
 export class ServiceModelError extends Error {
@@ -53,7 +54,54 @@ const BILLING_MARKERS: ReadonlyArray<readonly [string, ClaudeBilling]> = [
   ["claude-subscription-only\n", "subscription-only"]
 ];
 
+const ROUTES_FRESH_MS = 30 * 60_000;
+const ROUTE_NAME = /^claude-(sub|api)(@[a-z0-9][a-z0-9-]*)?$/;
+const API_KEY_NAME = /^ANTHROPIC_[A-Z0-9_]*KEY[A-Z0-9_]*$/;
+
+export interface SwitchboardRoute {
+  readonly route: string;
+  readonly billing: "api" | "subscription-only";
+  readonly configDir: string | null;
+  readonly apiKeyName: string;
+}
+
+function publishedRoute(env: NodeJS.ProcessEnv, now: number): Record<string, unknown> | null {
+  const file = path.join(env.HOME || os.homedir(), ".toolbox", "switchboard", "service-routes.json");
+  let descriptor: number | undefined;
+  try {
+    descriptor = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+    const stat = fs.fstatSync(descriptor);
+    if (!stat.isFile() || stat.size > 65536 || stat.mode & 0o077 || (process.getuid && stat.uid !== process.getuid())) return null;
+    const value = JSON.parse(fs.readFileSync(descriptor, "utf8"));
+    if (value?.version !== 1 || !(now - Date.parse(value.at) <= ROUTES_FRESH_MS)) return null;
+    const entry = value.services?.plaud;
+    return entry && typeof entry === "object" ? entry : null;
+  } catch {
+    return null;
+  } finally {
+    if (descriptor !== undefined) fs.closeSync(descriptor);
+  }
+}
+
+export function switchboardRoute(env: NodeJS.ProcessEnv, now = Date.now()): SwitchboardRoute | null {
+  const entry = publishedRoute(env, now);
+  const route = entry?.route;
+  const named = typeof route === "string" ? ROUTE_NAME.exec(route) : null;
+  if (!entry || !named) return null;
+  const [name, kind, account] = named;
+  const configDir = account && kind === "sub" ? entry.claude_config_dir : null;
+  const apiKeyName = account && kind === "api" ? entry.api_key_name : "ANTHROPIC_API_KEY";
+  const folderMissing = configDir === null && account !== undefined && kind === "sub";
+  if (folderMissing || (configDir !== null && (typeof configDir !== "string" || !path.isAbsolute(configDir)))
+      || typeof apiKeyName !== "string" || !API_KEY_NAME.test(apiKeyName)) {
+    throw new ServiceModelError(`The switchboard route ${name} for this service is incomplete`);
+  }
+  return Object.freeze({ route: name, billing: kind === "api" ? "api" : "subscription-only", configDir, apiKeyName });
+}
+
 export function claudeBilling(env: NodeJS.ProcessEnv): ClaudeBilling {
+  const chosen = switchboardRoute(env);
+  if (chosen) return chosen.billing;
   const file = path.join(env.HOME || os.homedir(), ".toolbox", "claude-service-billing-plaud");
   let descriptor: number;
   try {
@@ -86,6 +134,12 @@ export function selectionBilling(selection: ServiceSelection): ClaudeBilling {
 export function labelerSelection(model: string, env: NodeJS.ProcessEnv = process.env): ServiceSelection {
   const selection = serviceSelection(env);
   if (selection.engine !== "claude" || !isAnthropicModel(model)) return selection;
+  const route = switchboardRoute(env);
+  if (route) {
+    return Object.freeze(route.billing === "api"
+      ? { ...selection, route, claudeApi: true as const }
+      : { ...selection, route, subscriptionOnly: true as const });
+  }
   const billing = claudeBilling(env);
   if (billing === "api") return Object.freeze({ ...selection, claudeApi: true });
   if (billing === "subscription-only") return Object.freeze({ ...selection, subscriptionOnly: true });
@@ -112,7 +166,7 @@ export function serviceModel(request: ServiceRequest, env: NodeJS.ProcessEnv = p
   return new Promise((resolve, reject) => {
     const binary = env.TOOLBOX_SERVICE_MODEL_BIN || path.join(os.homedir(), ".local", "bin", "service-model");
     const childEnv = Object.fromEntries(Object.entries(env).filter(([name]) =>
-      !/^(?:NOTION_TOKEN|(?:OPENAI|ANTHROPIC)_API_KEY)/i.test(name)));
+      !/^(?:NOTION_TOKEN|OPENAI_API_KEY|ANTHROPIC_[A-Z0-9_]*KEY)/i.test(name)));
     const child = spawn(binary, ["codex"], { env: childEnv, detached: true, stdio: ["pipe", "pipe", "pipe"] });
     const chunks: Buffer[] = [];
     let bytes = 0;

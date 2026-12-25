@@ -16,7 +16,7 @@ import {
   relogin
 } from "./constants.js";
 import { AnthropicLabeler, createLabeler, solLabeler, type Labeler } from "./llm.js";
-import { labelerSelection, type ServiceSelection } from "./service-engine.js";
+import { labelerSelection, type ServiceSelection, type SwitchboardRoute } from "./service-engine.js";
 import { HttpNotionStore, type NotionStore } from "./notion.js";
 import { getStatusPath, readJson, writeJsonAtomic } from "./paths.js";
 import { HttpPlaudClient, type PlaudClient } from "./plaud/client.js";
@@ -49,6 +49,14 @@ export async function anthropicKey(store: SecretStore, credentials: string, env:
     (await readSecret(store, anthropicAccount(credentials), env)) || (await readSecret(store, ANTHROPIC_ACCOUNT, env));
   if (!key) {
     throw new SetupError(RELLOGIN_ANTHROPIC);
+  }
+  return key;
+}
+
+export function routedKey(route: SwitchboardRoute, env: NodeJS.ProcessEnv): string {
+  const key = env[route.apiKeyName]?.trim();
+  if (!key) {
+    throw new SetupError(`The switchboard put this service on ${route.route} and ${route.apiKeyName} is not delivered to it; notes wait.`);
   }
   return key;
 }
@@ -108,7 +116,9 @@ export async function buildProfileRuntime(options: {
       labeler = solLabeler(env);
     } else if (selection.claudeApi) {
       labeler = new AnthropicLabeler({
-        apiKey: await anthropicKey(options.store, creds, env),
+        apiKey: selection.route && selection.route.apiKeyName !== "ANTHROPIC_API_KEY"
+          ? routedKey(selection.route, env)
+          : await anthropicKey(options.store, creds, env),
         model: options.config.llmModel,
         baseUrl: options.config.anthropicBaseUrl,
         env
@@ -125,7 +135,8 @@ export async function buildProfileRuntime(options: {
         anthropicKey: apiKey,
         openaiBaseUrl,
         anthropicBaseUrl,
-        env
+        env,
+        configDir: selection.route ? selection.route.configDir : undefined
       });
     }
   }

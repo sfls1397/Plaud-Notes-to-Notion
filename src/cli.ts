@@ -13,7 +13,7 @@ import { runPlaudLogin } from "./plaud/login.js";
 import { createAuthSession } from "./plaud/session.js";
 import { safeErrorMessage } from "./redact.js";
 import { parseReplayWindow, runLockedReplay } from "./replay.js";
-import { anthropicFallbackKey, anthropicKey, buildProfileRuntime, llmKey, readStatus, requireClaudeCode } from "./runtime.js";
+import { anthropicFallbackKey, anthropicKey, buildProfileRuntime, llmKey, readStatus, requireClaudeCode, routedKey } from "./runtime.js";
 import { createSecretStore, readSecret, type SecretStore } from "./secrets.js";
 import { loadState, saveState } from "./state.js";
 import { scrubSensitive } from "./scrub.js";
@@ -130,7 +130,8 @@ async function doctor(profileName: string, store: SecretStore): Promise<number> 
       try {
         const selection = labelerSelection(config.llmModel);
         if (selection.claudeApi) {
-          await anthropicKey(store, creds, process.env);
+          if (selection.route && selection.route.apiKeyName !== "ANTHROPIC_API_KEY") routedKey(selection.route, process.env);
+          else await anthropicKey(store, creds, process.env);
           line(true, `Anthropic API key present (model ${await describeModel("claude-api", config.llmModel)})`);
           return ok ? 0 : 1;
         }
