@@ -166,6 +166,7 @@ export interface ServiceRequest {
   prompt: string;
   schema: object;
   timeoutMs?: number;
+  route?: string | null;
 }
 
 export function serviceModel(request: ServiceRequest, env: NodeJS.ProcessEnv = process.env): Promise<string> {
@@ -177,9 +178,13 @@ export function serviceModel(request: ServiceRequest, env: NodeJS.ProcessEnv = p
     prompt: request.prompt, schema: request.schema, timeout_ms: timeoutMs });
   const bound = 2 * 1024 * 1024;
   if (Buffer.byteLength(input) > bound) return Promise.reject(new ServiceModelError("Service request exceeded bound"));
-  const route = switchboardRoute(env)?.route;
+  const route = switchboardRoute(env)?.route ?? null;
+  if (request.route !== undefined && request.route !== route) {
+    return Promise.reject(new ServiceModelError("The switchboard route for this service changed; holding"));
+  }
   const transport = route === "grok-sub" ? "grok" : route === "chatgpt-api" ? "codex-api" : "codex";
   const engine = transport === "grok" ? "grok" : "codex";
+  const limit = { codex: "Codex subscription usage limit", "codex-api": "ChatGPT API usage limit", grok: "Grok Build usage limit" }[transport];
   return new Promise((resolve, reject) => {
     const binary = env.TOOLBOX_SERVICE_MODEL_BIN || path.join(os.homedir(), ".local", "bin", "service-model");
     const childEnv = Object.fromEntries(Object.entries(env).filter(([name]) =>
@@ -219,7 +224,7 @@ export function serviceModel(request: ServiceRequest, env: NodeJS.ProcessEnv = p
       clearTimeout(escalation);
       kill("SIGKILL");
       if (failure) return reject(failure);
-      if (code !== 0) return reject(new ServiceModelError(code === 2 ? "Codex subscription usage limit" : "Service model failed", code === 2));
+      if (code !== 0) return reject(new ServiceModelError(code === 2 ? limit : "Service model failed", code === 2));
       try {
         const reply = JSON.parse(Buffer.concat(chunks).toString("utf8"));
         if (!reply || reply.version !== 1 || reply.engine !== engine || !(engine === "grok" ? GROK_MODEL : SOL_FAMILY).test(String(reply.model))

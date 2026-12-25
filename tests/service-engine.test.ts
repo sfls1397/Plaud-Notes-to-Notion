@@ -219,7 +219,8 @@ describe("switchboard one-off routes", () => {
       fs.writeFileSync(path.join(folder, "service-routes.json"), JSON.stringify({ version: 1, at: new Date().toISOString(), services: { plaud: { route } } }), { mode: 0o600 });
       expect(serviceSelection(f.env).engine).toBe("sol");
       f.shell(`test "$1" = ${transport} || exit 3\ncat > /dev/null\nprintf '%s' '{"version":1,"engine":"${engine}","model":"${model}","text":"{}"}'`);
-      expect(await serviceModel(request, f.env)).toBe("{}");
+      expect(await serviceModel({ ...request, route }, f.env)).toBe("{}");
+      await expect(serviceModel({ ...request, route: null }, f.env)).rejects.toThrow("changed; holding");
     }
   });
 });
