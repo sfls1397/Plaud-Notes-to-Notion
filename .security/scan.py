@@ -57,7 +57,7 @@ def exceptions(policy, kind):
 
 
 def audit(root, policy):
-    result = command(['npm', 'audit', '--omit=dev', '--audit-level=high', '--json'], root)
+    result = command(['npm', 'audit', '--audit-level=high', '--json'], root)
     data = json.loads(result.stdout)
     if data.get('error') or result.returncode not in (0, 1) or 'vulnerabilities' not in data:
         raise RuntimeError('npm audit could not complete; check registry connectivity')
@@ -75,7 +75,7 @@ def audit(root, policy):
             blocked += 1
     if blocked:
         raise RuntimeError('New or changed high/critical dependency findings block this gate')
-    print('npm audit gate PASS (production dependencies; high threshold)')
+    print('npm audit gate PASS (all package dependencies; high threshold)')
 
 
 def audit_lint(root):

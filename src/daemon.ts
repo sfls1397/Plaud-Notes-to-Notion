@@ -174,7 +174,8 @@ export async function runDaemon(options: {
               beforeLabel: labelerGuard(config.llmModel, selection, env),
               state,
               save,
-              log: plog
+              log: plog,
+              stopping: () => stopping || Boolean(options.signal?.aborted)
             },
             { deep }
           );

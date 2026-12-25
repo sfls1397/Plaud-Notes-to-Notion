@@ -51,11 +51,14 @@ function start(profile: { ingest: boolean; syncTranscripts: boolean }): Promise<
 it.each(["SIGTERM", "SIGINT"] as const)("drains active ingestion before releasing the lock on %s", async (signal) => {
   let release = () => {};
   const active = new Promise<void>((resolve) => { release = resolve; });
-  mocks.ingest.mockImplementation(async () => { await active; return IDLE; });
+  let stopping = () => false;
+  mocks.ingest.mockImplementation(async (deps) => { stopping = deps.stopping; await active; return IDLE; });
   const running = start({ ingest: true, syncTranscripts: true });
   await vi.advanceTimersByTimeAsync(0);
+  expect(stopping()).toBe(false);
   process.emit(signal);
   process.emit(signal);
+  expect(stopping()).toBe(true);
   expect(fs.existsSync(getLockFilePath(env))).toBe(true);
   release();
   await vi.advanceTimersByTimeAsync(1100);

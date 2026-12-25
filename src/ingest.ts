@@ -30,6 +30,7 @@ export interface IngestDeps {
   log: (msg: string) => void;
   now?: () => Date;
   dryRun?: boolean;
+  stopping?: () => boolean;
 }
 
 export interface IngestResult {
@@ -193,6 +194,11 @@ async function processOne(deps: IngestDeps, file: PlaudFileListing, st: FileStat
     deps.save();
   }
 
+  if (deps.stopping?.()) {
+    result.pending++;
+    return;
+  }
+
   const title = st.title as string;
   const participants = st.participants || [];
   if (deps.dryRun) {
@@ -243,6 +249,10 @@ async function processOne(deps: IngestDeps, file: PlaudFileListing, st: FileStat
 export async function processFiles(deps: IngestDeps, files: PlaudFileListing[], result: IngestResult): Promise<void> {
   const now = (deps.now || (() => new Date()))();
   for (const [index, file] of files.entries()) {
+    if (deps.stopping?.()) {
+      result.pending += files.length - index;
+      break;
+    }
     result.checked++;
     const st = (deps.state.files[file.id] ||= { status: "pending", firstSeen: now.toISOString(), llmAttempts: 0 });
     try {

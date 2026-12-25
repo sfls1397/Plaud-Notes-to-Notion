@@ -44,6 +44,27 @@ describe("runIngest", () => {
     expect(d.state.files.of_1.status).toBe("done");
   });
 
+  it("after a stop, writes no rows, takes no next recording, and later writes without labeling again", async () => {
+    let stopped = false;
+    const d = deps({ stopping: () => stopped });
+    d.plaud.add({ id: "of_1" });
+    d.plaud.add({ id: "of_2", createdAt: new Date("2026-09-26T15:00:30Z"), startAt: new Date("2026-09-26T14:55:00Z") });
+    const label = d.labeler.label.bind(d.labeler);
+    d.labeler.label = async (input) => {
+      stopped = true;
+      return label(input);
+    };
+    const r = await runIngest(d);
+    expect(d.notion.rows).toHaveLength(0);
+    expect(d.labeler.calls).toHaveLength(1);
+    expect(r.pending).toBe(2);
+    stopped = false;
+    d.labeler.label = label;
+    await runIngest(d);
+    expect(d.notion.rows).toHaveLength(4);
+    expect(d.labeler.calls).toHaveLength(2);
+  });
+
   it("ignores recordings uploaded before startAfter (the Zap already wrote them)", async () => {
     const d = deps();
     d.plaud.add({ id: "old", createdAt: new Date("2026-09-25T20:02:25Z"), startAt: new Date("2026-09-25T20:00:25Z") });
