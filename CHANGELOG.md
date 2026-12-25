@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The Toolbox switchboard can put Claude labels on either subscription or either API: a fresh `~/.toolbox/switchboard/service-routes.json` entry for `plaud` wins over the billing setting, with no fallback to another key or route.
 - A stop signal (boot out or `SIGTERM`) now ends the daemon after the recording in hand. It starts no next recording and begins no new rows; a recording labeled during the stop is written on the next start without labeling it again. Before this, a stop let the whole poll finish.
 - The example LaunchAgent sets `ExitTimeOut` 60, the most launchd allows a user agent (the default is 5), and `install-launchagent.sh` waits for the old job to exit before loading the new one, so a boot out alone drains the daemon.
 - An `Authorization` token that is quoted, JSON-escaped, sent under `ApiKey`, or given as `token="..."` is now redacted from error messages and logs.

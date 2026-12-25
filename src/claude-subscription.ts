@@ -26,6 +26,7 @@ export interface ClaudeSubscriptionRequest {
   timeoutMs?: number;
   effort?: "low" | "medium" | "high";
   answeredBy?: (models: string[]) => void;
+  configDir?: string | null;
 }
 
 export function accountFolder(home: string, now = Date.now()): string | undefined {
@@ -39,7 +40,7 @@ export function accountFolder(home: string, now = Date.now()): string | undefine
   }
 }
 
-export function subscriptionEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+export function subscriptionEnv(env: NodeJS.ProcessEnv = process.env, configDir?: string | null): NodeJS.ProcessEnv {
   const out: NodeJS.ProcessEnv = {};
   for (const name of SUBSCRIPTION_ENV_KEEP) {
     if (env[name] !== undefined) out[name] = env[name];
@@ -55,7 +56,7 @@ export function subscriptionEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.Pr
       out.LOGNAME ||= account;
     }
   }
-  const folder = accountFolder(out.HOME || os.homedir());
+  const folder = configDir === undefined ? accountFolder(out.HOME || os.homedir()) : configDir;
   if (folder) out.CLAUDE_CONFIG_DIR = folder;
   return out;
 }
@@ -163,7 +164,7 @@ export function claudeSubscription(request: ClaudeSubscriptionRequest, env: Node
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 1_800_000) {
     return Promise.reject(new ClaudeSubscriptionError("Invalid Claude subscription timeout"));
   }
-  const childEnv = subscriptionEnv(env);
+  const childEnv = subscriptionEnv(env, request.configDir);
   const binary = claudeBinary(env);
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "claude-subscription-"));
   return new Promise<string>((resolve, reject) => {
