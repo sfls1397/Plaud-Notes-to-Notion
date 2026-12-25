@@ -25,6 +25,18 @@ it("hides an unprefixed token that follows the Authorization scheme word", () =>
   expect(redactSecrets('{"Authorization":"Bearer syntheticvalue="}')).toBe('{"Authorization":"Bearer [REDACTED]"}');
 });
 
+it("hides an Authorization token that is quoted, escaped, named or under ApiKey", () => {
+  for (const [before, after] of [
+    ['Authorization: Bearer "', '"'],
+    ["Authorization: ApiKey ", ""],
+    ['Authorization: Token token="', '"'],
+    ['Token token="', '"'],
+    ['{\\"Authorization\\":\\"Basic ', '\\"}']
+  ]) {
+    expect(redactSecrets(`${before}synthetic\\/value${after}`)).toBe(`${before}[REDACTED]${after}`);
+  }
+});
+
 it("stays fast and still redacts after a long run of repeated names", () => {
   for (const name of NAMES) {
     const repeated = `${name}_`.repeat(22000);

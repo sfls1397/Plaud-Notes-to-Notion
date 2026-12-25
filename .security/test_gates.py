@@ -72,6 +72,14 @@ class Gates(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             gate.audit(self.root, {'audit': []})
 
+    def test_development_only_high_audit_blocks(self):
+        self.fake_npm({'vulnerabilities': {'probe-dep': {'severity': 'high', 'nodes': [], 'via': []}}}, 1)
+        npm = self.root / 'fake-bin' / 'npm'
+        npm.write_text(npm.read_text().replace(
+            '#!/bin/sh\n', '#!/bin/sh\ncase "$*" in *--omit=dev*) echo \'{"vulnerabilities":{}}\'; exit 0;; esac\n', 1))
+        with self.assertRaises(RuntimeError):
+            gate.audit(self.root, {'audit': []})
+
     def test_registry_failure_blocks(self):
         self.fake_npm({'error': {'code': 'ENETUNREACH'}}, 1)
         with self.assertRaises(RuntimeError):

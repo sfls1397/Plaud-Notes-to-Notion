@@ -176,9 +176,11 @@ The running service is only ever the published npm package. After a change is
 merged: bump the version (`package.json`, `package-lock.json`, `CHANGELOG.md`),
 publish a GitHub Release (its workflow tests, then publishes to npm), and verify the exact tarball is available. On the Mac, take the Mini install lock. Drain the running daemon before replacing its package:
 
-1. Disable the service with `launchctl disable gui/$(id -u)/com.plaud-notes-to-notion` to hold new launches. Confirm the current service child that runs the global Plaud CLI and send that Node process `SIGTERM`. Its handler lets an active unit finish. Wait for that old Node process to exit. `disable` does not stop the loaded service, so `KeepAlive` starts a replacement daemon within seconds: do not wait for none to start.
-2. As soon as the old process has exited, run `launchctl bootout gui/$(id -u)/com.plaud-notes-to-notion`, so the replacement has as little time as possible to start on a recording. Confirm `pgrep -fl '[p]laud-notes-to-notion(\.js)? run'` prints nothing (no daemon, `infisical run` or `infisical-run` wrapper is left), then run `npm install -g plaud-notes-to-notion@<version>` into the existing prefix. If the drain cannot be verified, stop the deploy. The LaunchAgent's shutdown timeout can interrupt a unit, so a forced restart is unsafe while it is active.
-3. Enable and load the same LaunchAgent, verify the new running process and version, then release the install lock.
+1. Read the loaded job's drain time with `launchctl print gui/$(id -u)/com.plaud-notes-to-notion | grep 'exit timeout'`. It should show 60: `ExitTimeOut` in the LaunchAgent plist, the most launchd allows a user agent. If it shows 5, or the installed version is 1.2.18 or older, add `ExitTimeOut` 60 to the installed plist and drain this once by hand: `launchctl disable gui/$(id -u)/com.plaud-notes-to-notion`, send `SIGTERM` to the Node process that runs the global Plaud CLI, and wait for that process to exit. `disable` does not stop the loaded service, so `KeepAlive` starts a replacement within seconds: go straight on to step 2, then run `launchctl enable` on the same name before step 3.
+2. Run `launchctl bootout gui/$(id -u)/com.plaud-notes-to-notion`. It returns at once and the daemon has up to 60 seconds to exit, so wait until `pgrep -fl '[p]laud-notes-to-notion(\.js)? run'` prints nothing (no daemon, `infisical run` or `infisical-run` wrapper is left). Then run `npm install -g plaud-notes-to-notion@<version>` into the existing prefix. If something is still running, stop the deploy.
+3. Load the same LaunchAgent with `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.plaud-notes-to-notion.plist`, verify the new running process, version and exit timeout, then release the install lock.
+
+After a stop signal the daemon starts no next recording and begins no new rows. A write already under way finishes. A recording that was still being labeled is written on the next start with the labels it got. If labeling outlasts the 60 seconds, launchd kills the daemon with no row written and the next start labels that recording again.
 
 Use the published package for deployment. Build from a checkout for development.
 
@@ -226,7 +228,7 @@ npm run build && npm run scan:package
 ```
 
 Before a pull request is merged, `python3 .security/local-gate.py <PR number>`
-runs Gitleaks, the production `npm audit`, offline Semgrep and the tests on the
+runs Gitleaks, `npm audit` of every dependency, offline Semgrep and the tests on the
 exact PR head and records the result as the `local-gate` status. Push and
 pull-request CI also scans full fetched history and package contents.
 `prepublishOnly` rebuilds and scans the exact npm file list before publication.

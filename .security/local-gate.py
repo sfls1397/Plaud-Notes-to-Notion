@@ -32,7 +32,7 @@ STANDARD = [
     ('Install dependencies', ['npm', 'ci']),
     ('Types and strict lint (Ruff, Pyright, ESLint, tsc, imports, comments)', ['python3', '.security/lint.py', 'gate']),
     ('Lint step probes', ['python3', '.security/test_lint.py']),
-    ('npm audit (production, high) + offline Semgrep + ShellCheck/Clang', ['python3', '.security/scan.py', 'all']),
+    ('npm audit (high) + offline Semgrep + ShellCheck/Clang', ['python3', '.security/scan.py', 'all']),
     ('Gate enforcement probes', ['python3', '.security/test_gates.py']),
     ('Repository standard probes', ['python3', '.security/test_standard.py']),
     ('Suite switch probes', ['python3', '.security/test_suite_switch.py']),

@@ -17,6 +17,8 @@
   <true/>
   <key>ThrottleInterval</key>
   <integer>30</integer>
+  <key>ExitTimeOut</key>
+  <integer>60</integer>
   <key>ProcessType</key>
   <string>Background</string>
   <key>EnvironmentVariables</key>

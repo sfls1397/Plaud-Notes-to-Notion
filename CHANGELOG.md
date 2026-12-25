@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- A stop signal (boot out or `SIGTERM`) now ends the daemon after the recording in hand. It starts no next recording and begins no new rows; a recording labeled during the stop is written on the next start without labeling it again. Before this, a stop let the whole poll finish.
+- The example LaunchAgent sets `ExitTimeOut` 60, the most launchd allows a user agent (the default is 5), and `install-launchagent.sh` waits for the old job to exit before loading the new one, so a boot out alone drains the daemon.
+- An `Authorization` token that is quoted, JSON-escaped, sent under `ApiKey`, or given as `token="..."` is now redacted from error messages and logs.
+- Vitest 4.1.12 clears the development-only dependency advisories, and the audit gate now covers development dependencies. The published package has no runtime dependencies.
+
 ## 1.2.18
 
 - Claude labels sign in from the account folder the Toolbox switchboard publishes (`~/.toolbox/switchboard/claude-accounts-in-use.json`, counted for 30 minutes), so they follow a second Claude subscription. With no file or no second account they use the default sign-in, as before.
