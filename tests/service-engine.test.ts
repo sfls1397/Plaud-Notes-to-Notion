@@ -209,3 +209,17 @@ it("routes Plaud labels straight to the newest Haiku the resolver names for clau
     home.mockRestore();
   }
 });
+
+describe("switchboard one-off routes", () => {
+  it("runs a Grok Build or ChatGPT API route through its own service-model transport", async () => {
+    const f = fixture();
+    const folder = path.join(f.root, ".toolbox/switchboard");
+    fs.mkdirSync(folder, { recursive: true });
+    for (const [route, transport, engine, model] of [["grok-sub", "grok", "grok", "grok-4.7"], ["chatgpt-api", "codex-api", "codex", "gpt-6.1-sol"], ["chatgpt-sub", "codex", "codex", "gpt-6.1-sol"]]) {
+      fs.writeFileSync(path.join(folder, "service-routes.json"), JSON.stringify({ version: 1, at: new Date().toISOString(), services: { plaud: { route } } }), { mode: 0o600 });
+      expect(serviceSelection(f.env).engine).toBe("sol");
+      f.shell(`test "$1" = ${transport} || exit 3\ncat > /dev/null\nprintf '%s' '{"version":1,"engine":"${engine}","model":"${model}","text":"{}"}'`);
+      expect(await serviceModel(request, f.env)).toBe("{}");
+    }
+  });
+});

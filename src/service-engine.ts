@@ -5,6 +5,7 @@ import path from "node:path";
 import { isAnthropicModel } from "./constants.js";
 
 const SOL_FAMILY = /^gpt-\d+(?:\.\d+)*-sol$/;
+const GROK_MODEL = /^grok-\d+(?:\.\d+)*$/;
 
 export interface ServiceSelection {
   readonly engine: "sol" | "claude";
@@ -22,6 +23,14 @@ export class ServiceModelError extends Error {
 }
 
 export function serviceSelection(env: NodeJS.ProcessEnv = process.env): ServiceSelection {
+  const policy = policySelection(env);
+  const route = switchboardRoute(env)?.route;
+  if (!route) return policy;
+  const engine = route.startsWith("claude-") ? "claude" : "sol";
+  return engine === policy.engine ? policy : Object.freeze({ engine, generation: `${policy.generation}:${route}` });
+}
+
+function policySelection(env: NodeJS.ProcessEnv): ServiceSelection {
   const file = env.TOOLBOX_SERVICE_ENGINE_FILE || path.join(os.homedir(), ".toolbox", "service-engine.json");
   let descriptor: number;
   try {
@@ -55,12 +64,12 @@ const BILLING_MARKERS: ReadonlyArray<readonly [string, ClaudeBilling]> = [
 ];
 
 const ROUTES_FRESH_MS = 30 * 60_000;
-const ROUTE_NAME = /^claude-(sub|api)(@[a-z0-9][a-z0-9-]*)?$/;
+const ROUTE_NAME = /^(?:claude-(sub|api)(@[a-z0-9][a-z0-9-]*)?|chatgpt-(?:sub|api)|grok-sub)$/;
 const API_KEY_NAME = /^ANTHROPIC_[A-Z0-9_]*KEY[A-Z0-9_]*$/;
 
 export interface SwitchboardRoute {
   readonly route: string;
-  readonly billing: "api" | "subscription-only";
+  readonly billing: "api" | "subscription-only" | "grok" | "chatgpt";
   readonly configDir: string | null;
   readonly apiKeyName: string;
 }
@@ -88,7 +97,12 @@ export function switchboardRoute(env: NodeJS.ProcessEnv, now = Date.now()): Swit
   const route = entry?.route;
   const named = typeof route === "string" ? ROUTE_NAME.exec(route) : null;
   if (!entry || !named) return null;
-  const [name, kind, account] = named;
+  const name = named[0];
+  if (name === "grok-sub" || name === "chatgpt-sub" || name === "chatgpt-api") {
+    return Object.freeze({ route: name, billing: name === "grok-sub" ? "grok" : "chatgpt", configDir: null, apiKeyName: "ANTHROPIC_API_KEY" });
+  }
+  const kind = named[1];
+  const account = named[2];
   const configDir = account && kind === "sub" ? entry.claude_config_dir : null;
   const apiKeyName = account && kind === "api" ? entry.api_key_name : "ANTHROPIC_API_KEY";
   const folderMissing = configDir === null && account !== undefined && kind === "sub";
@@ -101,7 +115,7 @@ export function switchboardRoute(env: NodeJS.ProcessEnv, now = Date.now()): Swit
 
 export function claudeBilling(env: NodeJS.ProcessEnv): ClaudeBilling {
   const chosen = switchboardRoute(env);
-  if (chosen) return chosen.billing;
+  if (chosen && (chosen.billing === "api" || chosen.billing === "subscription-only")) return chosen.billing;
   const file = path.join(env.HOME || os.homedir(), ".toolbox", "claude-service-billing-plaud");
   let descriptor: number;
   try {
@@ -163,11 +177,14 @@ export function serviceModel(request: ServiceRequest, env: NodeJS.ProcessEnv = p
     prompt: request.prompt, schema: request.schema, timeout_ms: timeoutMs });
   const bound = 2 * 1024 * 1024;
   if (Buffer.byteLength(input) > bound) return Promise.reject(new ServiceModelError("Service request exceeded bound"));
+  const route = switchboardRoute(env)?.route;
+  const transport = route === "grok-sub" ? "grok" : route === "chatgpt-api" ? "codex-api" : "codex";
+  const engine = transport === "grok" ? "grok" : "codex";
   return new Promise((resolve, reject) => {
     const binary = env.TOOLBOX_SERVICE_MODEL_BIN || path.join(os.homedir(), ".local", "bin", "service-model");
     const childEnv = Object.fromEntries(Object.entries(env).filter(([name]) =>
       !/^(?:NOTION_TOKEN|OPENAI_API_KEY|ANTHROPIC_[A-Z0-9_]*KEY)/i.test(name)));
-    const child = spawn(binary, ["codex"], { env: childEnv, detached: true, stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(binary, [transport], { env: childEnv, detached: true, stdio: ["pipe", "pipe", "pipe"] });
     const chunks: Buffer[] = [];
     let bytes = 0;
     let failure: ServiceModelError | undefined;
@@ -205,7 +222,7 @@ export function serviceModel(request: ServiceRequest, env: NodeJS.ProcessEnv = p
       if (code !== 0) return reject(new ServiceModelError(code === 2 ? "Codex subscription usage limit" : "Service model failed", code === 2));
       try {
         const reply = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-        if (!reply || reply.version !== 1 || reply.engine !== "codex" || !SOL_FAMILY.test(String(reply.model))
+        if (!reply || reply.version !== 1 || reply.engine !== engine || !(engine === "grok" ? GROK_MODEL : SOL_FAMILY).test(String(reply.model))
             || typeof reply.text !== "string" || !reply.text.trim()) throw new Error();
         resolve(reply.text);
       } catch {
