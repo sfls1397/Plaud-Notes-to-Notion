@@ -89,7 +89,7 @@ it("hides a quoted token that holds a space, comma, brace or bracket", () => {
 
 it("hides a padded token when the quote after it does not belong to it", () => {
   expect(redactSecrets('header "Authorization: Bearer syntheticvalue=" rejected "x"')).toBe('header "Authorization: Bearer [REDACTED]" rejected "x"');
-  expect(redactSecrets("authorization=Basic syntheticvalue==, status=401")).toBe("authorization=Basic [REDACTED], status=401");
+  expect(redactSecrets("authorization=Basic syntheticvalue==, status=401")).toBe("authorization=Basic [REDACTED] status=401");
 });
 
 it("stays fast on long Authorization input that never closes", () => {
@@ -106,5 +106,29 @@ it("stays fast on long Authorization input that never closes", () => {
     const started = performance.now();
     redactSecrets(input);
     expect(performance.now() - started).toBeLessThan(1000);
+  }
+});
+
+it("hides what sits inside its own quotes when the whole header is quoted too", () => {
+  for (const input of [
+    'authorization: "Token token="syntheticvalue", nonce="syntheticnonce""',
+    'authorization: "Bearer "syntheticvalue""',
+    'authorization: "Token realm="", token="syntheticvalue""'
+  ]) {
+    expect(redactSecrets(input)).not.toContain("synthetic");
+  }
+});
+
+it("hides what follows a comma, an empty parameter or another signing scheme", () => {
+  for (const input of [
+    "authorization=synthetic,signature=syntheticvalue",
+    "Authorization: ApiKey synthetic,id=syntheticvalue",
+    'Authorization: OAuth oauth_consumer_key="k", oauth_signature="syntheticvalue"',
+    'Authorization: Signature keyId="k", signature="syntheticvalue"',
+    "Authorization: AWS4-HMAC-SHA256 Credential=syntheticvalue, SignedHeaders=host, Signature=syntheticvalue",
+    'Authorization: Token token=, nonce="syntheticvalue"',
+    'Authorization: Digest username*=, response="syntheticvalue"'
+  ]) {
+    expect(redactSecrets(input)).not.toContain("synthetic");
   }
 });

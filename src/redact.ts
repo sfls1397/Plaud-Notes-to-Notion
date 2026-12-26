@@ -1,14 +1,19 @@
 const SECRET_PATTERN =
   /(PLAUD_API_TOKEN\s*[=:=]\s*)([^\s"',}]+)|(X-Amz-(?:Security-Token|Signature|Credential)=)([^\s&"']+)|(code=)([^\s&"']+)|(\bNOTION_TOKEN(?:_[A-Z0-9_]+)?\s*[=:=]\s*)([^\s"',}]+)|(\b(?:OPENAI|ANTHROPIC)_API_KEY(?:_[A-Z0-9_]+)?\s*[=:=]\s*)([^\s"',}]+)|(Bearer\s+)([A-Za-z0-9._\-+=/]+)|((?:access_token|refresh_token)\s*[=:]\s*["']?)([^"'\s,}]+)|(sk-[A-Za-z0-9_-]{16,})|(ntn_[A-Za-z0-9]+)|(secret_[A-Za-z0-9]+)/gi;
 
+const AUTHORIZATION_PATTERN =
+  /((?:authorization(?:\\*["'])?\s*[:=]\s*(?:\\*["'])?(?:(?:Bearer|Basic|Token|Api-?Key)\s+(?:[\w-]+\s*=\s*(?=\\*["'](?:\[REDACTED\]|[^"'\s,}\]\\]|\\+(?![\\"']))+\\*["']))?(?:\\*["'])?)?|\bToken\s+token\s*=\s*(?:\\*["'])?))((?:[^"'\s\\]|\\+(?![\\"']))+)/gi;
+
 const AUTHORIZATION_HEADER =
-  /authorization(?:\\*["'])?\s*[:=]\s*(\\*["'])?(?:(?:Bearer|Basic|Token|Api-?Key|Digest)\s+)?|\bToken\s+(?=token\s*=)/gi;
-const NAME_BEFORE_QUOTE = /[\w-]+\s*=\s*(?=\\*["'])/y;
+  /authorization(?:\\*["'])?\s*[:=]\s*(\\*["'])?(?:(?:Bearer|Basic|Token|Api-?Key|Digest|OAuth|Signature|AWS4-HMAC-SHA256)\s+)?|\bToken\s+(?=token\s*=)/gi;
+const NAME_BEFORE_QUOTE = /[\w*-]+\s*=\s*(?=\\*["'])/y;
 const OPENING_QUOTE = /\\*["']/y;
-const NEXT_PARAMETER = /\s*,\s*[\w-]+\s*=\s*/y;
-const BARE_VALUE = /(?:[^"'\s\\,]|,(?!\s*[\w-]+\s*=)|\\+(?![\\"']))+/y;
+const NEXT_PARAMETER = /\s*,\s*[\w*-]+\s*=\s*/y;
+const BARE_VALUE = /(?:[^"'\s\\,]|,(?!\s*[\w*-]+\s*=)|\\+(?![\\"']))+/y;
+const AFTER_CLOSING_QUOTE = /$|[\s,;:.)\]}>|&<]/y;
 const PARAMETER_NAME =
   /^(?:token|access_token|refresh_token|nonce|cnonce|realm|response|signature|username|opaque|uri|api[_-]?key|key|secret|credential|oauth_\w+)\s*=/i;
+const NOT_A_SECRET = /^(?:(?:token|access_token|refresh_token|nonce|signature|response|username|realm|key)\s*=|Digest|OAuth|Signature|AWS4-HMAC-SHA256)$/i;
 
 function matchAt(pattern: RegExp, text: string, at: number): string {
   pattern.lastIndex = at;
@@ -33,15 +38,41 @@ function closingQuote(text: string, from: number, quote: string): { valueEnd: nu
   return { valueEnd: at, after: at, closed: false };
 }
 
-function redactAuthorization(text: string): string {
+function matchesAt(pattern: RegExp, text: string, at: number): boolean {
+  pattern.lastIndex = at;
+  return pattern.test(text);
+}
+
+function replaceSpans(text: string, spans: Array<[number, number]>): string {
   let out = "";
   let copied = 0;
-  const hide = (from: number, to: number) => {
-    if (to > from) {
-      out += `${text.slice(copied, from)}[REDACTED]`;
-      copied = to;
-    }
+  let open: [number, number] | null = null;
+  const flush = () => {
+    if (!open) return;
+    out += `${text.slice(copied, open[0])}[REDACTED]`;
+    copied = open[1];
   };
+  for (const [from, to] of spans.sort((a, b) => a[0] - b[0])) {
+    if (open && from <= open[1]) {
+      open[1] = Math.max(open[1], to);
+    } else {
+      flush();
+      open = [from, to];
+    }
+  }
+  flush();
+  return out + text.slice(copied);
+}
+
+function redactAuthorization(text: string): string {
+  const hidden: Array<[number, number]> = [];
+  const hide = (from: number, to: number) => {
+    if (to > from) hidden.push([from, to]);
+  };
+  for (const found of text.matchAll(AUTHORIZATION_PATTERN)) {
+    const [whole, prefix = "", value = ""] = found;
+    if (!NOT_A_SECRET.test(value)) hide(found.index + prefix.length, found.index + whole.length);
+  }
   const hideValue = (at: number): { end: number; isParameter: boolean } => {
     const name = matchAt(NAME_BEFORE_QUOTE, text, at);
     const quote = matchAt(OPENING_QUOTE, text, at + name.length);
@@ -54,7 +85,7 @@ function redactAuthorization(text: string): string {
     }
     const bare = matchAt(BARE_VALUE, text, at);
     hide(at, at + bare.length);
-    return { end: at + bare.length, isParameter: /^[\w-]+=[^=]/.test(bare) };
+    return { end: at + bare.length, isParameter: /^[\w*-]+=(?!=)/.test(bare) };
   };
   const hideCredential = (at: number): number => {
     const first = hideValue(at);
@@ -67,7 +98,8 @@ function redactAuthorization(text: string): string {
     return end;
   };
   const hideQuotedHeader = (at: number, quote: string): number => {
-    const { valueEnd, after } = closingQuote(text, at, quote);
+    const { valueEnd, after, closed } = closingQuote(text, at, quote);
+    if (closed && !matchesAt(AFTER_CLOSING_QUOTE, text, after)) return hideCredential(at);
     hide(at, valueEnd);
     return after;
   };
@@ -77,7 +109,7 @@ function redactAuthorization(text: string): string {
     const at = header.index + header[0].length;
     AUTHORIZATION_HEADER.lastIndex = header[1] ? hideQuotedHeader(at, header[1]) : hideCredential(at);
   }
-  return out + text.slice(copied);
+  return replaceSpans(text, hidden);
 }
 
 export function redactSecrets(text: string): string {
