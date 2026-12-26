@@ -132,3 +132,13 @@ it("hides what follows a comma, an empty parameter or another signing scheme", (
     expect(redactSecrets(input)).not.toContain("synthetic");
   }
 });
+
+it("hides a whole spaced token when its closing quote is followed by an encoded line break", () => {
+  for (const value of ["Bearer synthetic value", "Token synthetic value", "synthetic value"]) {
+    for (const space of [2, 0]) {
+      const logged = redactSecrets(JSON.stringify(JSON.stringify({ Authorization: value }, null, space)));
+      expect(logged).not.toContain("synthetic");
+      expect(logged).not.toContain("value");
+    }
+  }
+});

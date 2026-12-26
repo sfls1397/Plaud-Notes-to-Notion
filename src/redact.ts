@@ -10,7 +10,7 @@ const NAME_BEFORE_QUOTE = /[\w*-]+\s*=\s*(?=\\*["'])/y;
 const OPENING_QUOTE = /\\*["']/y;
 const NEXT_PARAMETER = /\s*,\s*[\w*-]+\s*=\s*/y;
 const BARE_VALUE = /(?:[^"'\s\\,]|,(?!\s*[\w*-]+\s*=)|\\+(?![\\"']))+/y;
-const AFTER_CLOSING_QUOTE = /$|[\s,;:.)\]}>|&<]/y;
+const OPENS_NESTED_VALUE = /[\w"'+/=~*$-]/y;
 const PARAMETER_NAME =
   /^(?:token|access_token|refresh_token|nonce|cnonce|realm|response|signature|username|opaque|uri|api[_-]?key|key|secret|credential|oauth_\w+)\s*=/i;
 const NOT_A_SECRET = /^(?:(?:token|access_token|refresh_token|nonce|signature|response|username|realm|key)\s*=|Digest|OAuth|Signature|AWS4-HMAC-SHA256)$/i;
@@ -99,7 +99,7 @@ function redactAuthorization(text: string): string {
   };
   const hideQuotedHeader = (at: number, quote: string): number => {
     const { valueEnd, after, closed } = closingQuote(text, at, quote);
-    if (closed && !matchesAt(AFTER_CLOSING_QUOTE, text, after)) return hideCredential(at);
+    if (closed && matchesAt(OPENS_NESTED_VALUE, text, after)) return hideCredential(at);
     hide(at, valueEnd);
     return after;
   };
