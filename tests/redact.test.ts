@@ -59,3 +59,52 @@ it("stays fast and still redacts after a long run of repeated names", () => {
     expect(performance.now() - started).toBeLessThan(1000);
   }
 });
+
+it("hides every parameter of an Authorization header, not only the first", () => {
+  for (const [input, expected] of [
+    ['Authorization: Token nonce="synthnonce", token="syntheticvalue"', 'Authorization: Token nonce="[REDACTED]", token="[REDACTED]"'],
+    ['Authorization: Token nonce="synthnonce", realm="r", token=syntheticvalue', 'Authorization: Token nonce="[REDACTED]", realm="[REDACTED]", token=[REDACTED]'],
+    ['Authorization: Digest username="u", response="syntheticvalue"', 'Authorization: Digest username="[REDACTED]", response="[REDACTED]"'],
+    ['{"Authorization":"Token nonce=\\"n\\", token=\\"syntheticvalue\\""}', '{"Authorization":"Token [REDACTED]"}']
+  ]) {
+    expect(redactSecrets(input)).toBe(expected);
+  }
+});
+
+it("hides a quoted token that holds a space, comma, brace or bracket", () => {
+  for (const held of [" ", ",", "}", "]", '\\"']) {
+    for (const [before, after] of [
+      ['Authorization: Bearer "', '"'],
+      ['Authorization: Token token="', '"'],
+      ['Token token="', '" failed'],
+      ['Authorization: "', '"'],
+      ['{"Authorization":"Bearer ', '"}']
+    ]) {
+      if (held === '\\"' && before.startsWith("{")) continue;
+      expect(redactSecrets(`${before}synthetic${held}value${after}`)).toBe(`${before}[REDACTED]${after}`);
+    }
+  }
+  expect(redactSecrets('Authorization: Bearer "synthetic value')).toBe('Authorization: Bearer "[REDACTED]');
+});
+
+it("hides a padded token when the quote after it does not belong to it", () => {
+  expect(redactSecrets('header "Authorization: Bearer syntheticvalue=" rejected "x"')).toBe('header "Authorization: Bearer [REDACTED]" rejected "x"');
+  expect(redactSecrets("authorization=Basic syntheticvalue==, status=401")).toBe("authorization=Basic [REDACTED], status=401");
+});
+
+it("stays fast on long Authorization input that never closes", () => {
+  for (const input of [
+    `Authorization: Bearer "${"a ".repeat(500000)}`,
+    `Authorization: Token token="${"a,".repeat(500000)}`,
+    `Authorization: Bearer \\"${"\\".repeat(1000000)}`,
+    'authorization: "'.repeat(60000),
+    'authorization: Token token="\n'.repeat(40000),
+    `Authorization: Token a="b"${', a="b"'.repeat(100000)}`,
+    `Authorization: Bearer ${",a".repeat(300000)}`,
+    `Authorization: Token x${" ".repeat(1000000)}`
+  ]) {
+    const started = performance.now();
+    redactSecrets(input);
+    expect(performance.now() - started).toBeLessThan(1000);
+  }
+});

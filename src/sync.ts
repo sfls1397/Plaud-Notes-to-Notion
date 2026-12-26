@@ -10,6 +10,7 @@ export interface SyncDeps {
   log: (msg: string) => void;
   now?: () => Date;
   dryRun?: boolean;
+  stopping?: () => boolean;
 }
 
 export interface SyncResult {
@@ -127,6 +128,9 @@ export async function runSync(deps: SyncDeps): Promise<SyncResult> {
 
   const done = new Set<string>();
   for (const summary of summaries) {
+    if (deps.stopping?.()) {
+      break;
+    }
     if (done.has(summary.id)) {
       continue;
     }
@@ -175,9 +179,11 @@ export async function runSync(deps: SyncDeps): Promise<SyncResult> {
   }
 
   if (!deps.dryRun) {
-    deps.state.lastSyncAt = now.toISOString();
-    if (full) {
-      deps.state.lastFullSyncAt = now.toISOString();
+    if (!deps.stopping?.()) {
+      deps.state.lastSyncAt = now.toISOString();
+      if (full) {
+        deps.state.lastFullSyncAt = now.toISOString();
+      }
     }
     deps.save();
   }
@@ -211,6 +217,9 @@ export async function runDeletionSync(deps: SyncDeps): Promise<DeletionResult> {
   };
 
   for (const [summaryId, pair] of Object.entries(pairs)) {
+    if (deps.stopping?.()) {
+      break;
+    }
     if (pair.gone || pair.minute < since) {
       continue;
     }

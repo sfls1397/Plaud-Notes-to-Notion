@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { parseConfig, saveConfig } from "../src/config.js";
 import { getLockFilePath } from "../src/paths.js";
+import { readStatus } from "../src/runtime.js";
 import { MemorySecretStore } from "../src/secrets.js";
 
 const mocks = vi.hoisted(() => ({ build: vi.fn(), ingest: vi.fn(), sync: vi.fn(), deletionSync: vi.fn() }));
@@ -65,6 +66,23 @@ it.each(["SIGTERM", "SIGINT"] as const)("drains active ingestion before releasin
   expect(await running).toBe(0);
   expect(fs.existsSync(getLockFilePath(env))).toBe(false);
   expect(mocks.sync).not.toHaveBeenCalled();
+});
+
+it("a stop during transcript sync reaches the sync and starts no deletion sync", async () => {
+  let release = () => {};
+  const active = new Promise<void>((resolve) => { release = resolve; });
+  let stopping = () => false;
+  mocks.sync.mockImplementation(async (deps) => { stopping = deps.stopping; await active; });
+  const running = start({ ingest: false, syncTranscripts: true });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(stopping()).toBe(false);
+  process.emit("SIGTERM");
+  expect(stopping()).toBe(true);
+  release();
+  await vi.advanceTimersByTimeAsync(1100);
+  expect(await running).toBe(0);
+  expect(mocks.deletionSync).not.toHaveBeenCalled();
+  expect(readStatus(env).fixture?.lastSyncOkAt).toBeUndefined();
 });
 
 it.each([

@@ -180,7 +180,7 @@ publish a GitHub Release (its workflow tests, then publishes to npm), and verify
 2. Run `launchctl bootout gui/$(id -u)/com.plaud-notes-to-notion`. It returns at once and the daemon has up to 60 seconds to exit, so wait until `pgrep -fl '[p]laud-notes-to-notion(\.js)? run'` prints nothing (no daemon, `infisical run` or `infisical-run` wrapper is left). Then run `npm install -g plaud-notes-to-notion@<version>` into the existing prefix. If something is still running, stop the deploy.
 3. Load the same LaunchAgent with `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.plaud-notes-to-notion.plist`, verify the new running process, version and exit timeout, then release the install lock.
 
-After a stop signal the daemon starts no next recording and begins no new rows. A write already under way finishes. A recording that was still being labeled is written on the next start with the labels it got. If labeling outlasts the 60 seconds, launchd kills the daemon with no row written and the next start labels that recording again.
+After a stop signal the daemon starts no next recording and begins no new rows. A write already under way finishes. A transcript or deletion sync ends after the pair in hand, and the next start runs that sync again from where it last completed. A recording that was still being labeled is written on the next start with the labels it got. If labeling outlasts the 60 seconds, launchd kills the daemon with no row written and the next start labels that recording again.
 
 Use the published package for deployment. Build from a checkout for development.
 

@@ -1,14 +1,90 @@
 const SECRET_PATTERN =
   /(PLAUD_API_TOKEN\s*[=:=]\s*)([^\s"',}]+)|(X-Amz-(?:Security-Token|Signature|Credential)=)([^\s&"']+)|(code=)([^\s&"']+)|(\bNOTION_TOKEN(?:_[A-Z0-9_]+)?\s*[=:=]\s*)([^\s"',}]+)|(\b(?:OPENAI|ANTHROPIC)_API_KEY(?:_[A-Z0-9_]+)?\s*[=:=]\s*)([^\s"',}]+)|(Bearer\s+)([A-Za-z0-9._\-+=/]+)|((?:access_token|refresh_token)\s*[=:]\s*["']?)([^"'\s,}]+)|(sk-[A-Za-z0-9_-]{16,})|(ntn_[A-Za-z0-9]+)|(secret_[A-Za-z0-9]+)/gi;
 
-const AUTHORIZATION_PATTERN =
-  /((?:authorization(?:\\*["'])?\s*[:=]\s*(?:\\*["'])?(?:(?:Bearer|Basic|Token|Api-?Key)\s+(?:[\w-]+\s*=\s*(?=\\*["'](?:\[REDACTED\]|[^"'\s,}\]\\]|\\+(?![\\"']))+\\*["']))?(?:\\*["'])?)?|\bToken\s+token\s*=\s*(?:\\*["'])?))((?:[^"'\s\\]|\\+(?![\\"']))+)/gi;
+const AUTHORIZATION_HEADER =
+  /authorization(?:\\*["'])?\s*[:=]\s*(\\*["'])?(?:(?:Bearer|Basic|Token|Api-?Key|Digest)\s+)?|\bToken\s+(?=token\s*=)/gi;
+const NAME_BEFORE_QUOTE = /[\w-]+\s*=\s*(?=\\*["'])/y;
+const OPENING_QUOTE = /\\*["']/y;
+const NEXT_PARAMETER = /\s*,\s*[\w-]+\s*=\s*/y;
+const BARE_VALUE = /(?:[^"'\s\\,]|,(?!\s*[\w-]+\s*=)|\\+(?![\\"']))+/y;
+const PARAMETER_NAME =
+  /^(?:token|access_token|refresh_token|nonce|cnonce|realm|response|signature|username|opaque|uri|api[_-]?key|key|secret|credential|oauth_\w+)\s*=/i;
+
+function matchAt(pattern: RegExp, text: string, at: number): string {
+  pattern.lastIndex = at;
+  return pattern.exec(text)?.[0] ?? "";
+}
+
+function closingQuote(text: string, from: number, quote: string): { valueEnd: number; after: number; closed: boolean } {
+  const mark = quote.slice(-1);
+  const depth = quote.length - 1;
+  let slashes = 0;
+  let at = from;
+  for (; at < text.length && text[at] !== "\n" && text[at] !== "\r"; at++) {
+    if (text[at] === "\\") {
+      slashes++;
+      continue;
+    }
+    if (text[at] === mark && slashes >= depth && (slashes - depth) % (2 * depth + 2) === 0) {
+      return { valueEnd: at - depth, after: at + 1, closed: true };
+    }
+    slashes = 0;
+  }
+  return { valueEnd: at, after: at, closed: false };
+}
+
+function redactAuthorization(text: string): string {
+  let out = "";
+  let copied = 0;
+  const hide = (from: number, to: number) => {
+    if (to > from) {
+      out += `${text.slice(copied, from)}[REDACTED]`;
+      copied = to;
+    }
+  };
+  const hideValue = (at: number): { end: number; isParameter: boolean } => {
+    const name = matchAt(NAME_BEFORE_QUOTE, text, at);
+    const quote = matchAt(OPENING_QUOTE, text, at + name.length);
+    if (quote) {
+      const from = at + name.length + quote.length;
+      const { valueEnd, after, closed } = closingQuote(text, from, quote);
+      const keepName = !name || (closed && PARAMETER_NAME.test(name));
+      hide(keepName ? from : at, keepName ? valueEnd : after);
+      return { end: after, isParameter: name !== "" };
+    }
+    const bare = matchAt(BARE_VALUE, text, at);
+    hide(at, at + bare.length);
+    return { end: at + bare.length, isParameter: /^[\w-]+=[^=]/.test(bare) };
+  };
+  const hideCredential = (at: number): number => {
+    const first = hideValue(at);
+    let end = first.end;
+    while (first.isParameter) {
+      const next = matchAt(NEXT_PARAMETER, text, end);
+      if (!next) break;
+      end = hideValue(end + next.length).end;
+    }
+    return end;
+  };
+  const hideQuotedHeader = (at: number, quote: string): number => {
+    const { valueEnd, after } = closingQuote(text, at, quote);
+    hide(at, valueEnd);
+    return after;
+  };
+
+  AUTHORIZATION_HEADER.lastIndex = 0;
+  for (let header = AUTHORIZATION_HEADER.exec(text); header; header = AUTHORIZATION_HEADER.exec(text)) {
+    const at = header.index + header[0].length;
+    AUTHORIZATION_HEADER.lastIndex = header[1] ? hideQuotedHeader(at, header[1]) : hideCredential(at);
+  }
+  return out + text.slice(copied);
+}
 
 export function redactSecrets(text: string): string {
   if (!text) {
     return text;
   }
-  return text
+  const labeled = text
     .replace(SECRET_PATTERN, (full, a, _b, c, _d, e, _f, g, _h, i, _j, k, _l, m) => {
       if (a) return `${a}[REDACTED]`;
       if (c) return `${c}[REDACTED]`;
@@ -18,9 +94,8 @@ export function redactSecrets(text: string): string {
       if (k) return `${k}[REDACTED]`;
       if (m) return `${m}[REDACTED]`;
       return "[REDACTED]";
-    })
-    .replace(AUTHORIZATION_PATTERN, "$1[REDACTED]")
-    .replace(/\beyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, "[REDACTED]");
+    });
+  return redactAuthorization(labeled).replace(/\beyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, "[REDACTED]");
 }
 
 export function looksLikeSecret(value: string): boolean {
