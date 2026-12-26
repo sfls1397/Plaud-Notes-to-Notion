@@ -46,6 +46,22 @@ describe("runSync", () => {
     expect(r.updated).toHaveLength(1);
     expect(notion.updates).toHaveLength(0);
   });
+
+  it("a stop ends the sync after the pair in hand and leaves the rest for the next run", async () => {
+    const notion = new FakeNotion();
+    notion.rows.push(row("s1", "Summary", "New", []), row("t1", "Transcript", "Old", []));
+    notion.rows.push(row("s2", "Summary", "Next", [], "2026-09-25T20:30:00.000Z"), row("t2", "Transcript", "Before", [], "2026-09-25T20:30:00.000Z"));
+    const state = emptyState();
+    const base = { profile: "p", notion, state, save: () => undefined, log: () => undefined, now: () => new Date("2026-09-25T21:00:00Z") };
+
+    await runSync({ ...base, stopping: () => notion.updates.length > 0 });
+    expect(notion.updates.map((u) => u.id)).toEqual(["t1"]);
+    expect(state.lastSyncAt).toBeUndefined();
+    expect(state.lastFullSyncAt).toBeUndefined();
+
+    await runSync(base);
+    expect(notion.updates.map((u) => u.id)).toEqual(["t1", "t2"]);
+  });
 });
 
 describe("runDeletionSync", () => {
@@ -91,6 +107,18 @@ describe("runDeletionSync", () => {
     trash(notion, "t1", false);
     await runDeletionSync(base(notion, state));
     expect(inTrash(notion, "s1")).toBe(false);
+  });
+
+  it("a stop ends deletion sync after the pair in hand", async () => {
+    const notion = pair();
+    notion.rows.push(row("s2", "Summary", "Next", [], "2026-09-25T20:30:00.000Z"), row("t2", "Transcript", "Next", [], "2026-09-25T20:30:00.000Z"));
+    const state = emptyState();
+    await runDeletionSync(base(notion, state));
+    trash(notion, "s1");
+    trash(notion, "s2");
+    const r = await runDeletionSync({ ...base(notion, state), stopping: () => notion.trashCalls.length > 0 });
+    expect(r.trashed).toHaveLength(1);
+    expect(notion.trashCalls).toHaveLength(1);
   });
 
   it("does nothing when a page 404s (lost access / permanent delete) instead of being in the trash", async () => {

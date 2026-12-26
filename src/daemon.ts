@@ -63,6 +63,7 @@ export async function runDaemon(options: {
   }
   let stopping = false;
   const stop = () => { stopping = true; };
+  const halted = () => stopping || Boolean(options.signal?.aborted);
   process.on("SIGTERM", stop);
   process.on("SIGINT", stop);
 
@@ -85,7 +86,7 @@ export async function runDaemon(options: {
     return auth;
   };
 
-  while (!stopping && !options.signal?.aborted) {
+  while (!halted()) {
     try {
       const mtime = fs.statSync(getConfigPath(env)).mtimeMs;
       if (mtime !== configMtime) {
@@ -103,7 +104,7 @@ export async function runDaemon(options: {
     }
 
     for (const [name, profile] of Object.entries(config.profiles)) {
-      if (stopping || options.signal?.aborted) break;
+      if (halted()) break;
       if (!profile.enabled || (!profile.ingest && !profile.syncTranscripts)) {
         continue;
       }
@@ -175,7 +176,7 @@ export async function runDaemon(options: {
               state,
               save,
               log: plog,
-              stopping: () => stopping || Boolean(options.signal?.aborted)
+              stopping: halted
             },
             { deep }
           );
@@ -204,7 +205,7 @@ export async function runDaemon(options: {
         }
       }
 
-      if (!stopping && !options.signal?.aborted && profile.syncTranscripts && now >= t.nextSync) {
+      if (!halted() && profile.syncTranscripts && now >= t.nextSync) {
         t.nextSync = now + config.syncSeconds * 1000;
         try {
           if (!t.syncRuntime) {
@@ -212,8 +213,11 @@ export async function runDaemon(options: {
             t.syncRuntime = await buildProfileRuntime({ name, profile, config, store: options.store, env,
               needPlaud: false, needLabeler: false, selection: undefined });
           }
-          await runSync({ profile: name, notion: t.syncRuntime.notion, state, save, log: plog });
-          await runDeletionSync({ profile: name, notion: t.syncRuntime.notion, state, save, log: plog });
+          const syncDeps = { profile: name, notion: t.syncRuntime.notion, state, save, log: plog, stopping: halted };
+          await runSync(syncDeps);
+          if (halted()) break;
+          await runDeletionSync(syncDeps);
+          if (halted()) break;
           updateStatus(name, { lastSyncOkAt: new Date().toISOString() }, env);
         } catch (err) {
           if (reportError(name, profile.credentials, err)) {

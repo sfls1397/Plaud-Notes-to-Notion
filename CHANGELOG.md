@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Error messages and logs now redact every parameter of an `Authorization` header (also `Digest`), not only the first, and a quoted token is redacted whole when it holds a space, comma, `}` or `]`. Before this, the rest of such a token stayed visible.
+- A stop signal during a transcript or deletion sync now ends the sync after the pair in hand, and no deletion sync starts after a stop. Before this, a long sync ran on until launchd killed the daemon.
+
 ## 1.2.19
 
 - The Toolbox switchboard can also put labels on the ChatGPT subscription, the ChatGPT API or Grok Build, through the Toolbox `service-model` command. With no route published they use the billing setting, as before.
