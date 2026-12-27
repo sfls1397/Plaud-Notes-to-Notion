@@ -171,6 +171,19 @@ describe("the Claude API only at the plan's usage limit", () => {
 });
 
 describe("the Claude account in use", () => {
+  it("never signs in to the primary account while switch exclude keeps it out, whatever the accounts file says", async () => {
+    claude();
+    const board = path.join(dir, ".toolbox", "switchboard");
+    fs.mkdirSync(board, { recursive: true });
+    fs.writeFileSync(path.join(board, "policy.json"), JSON.stringify({ excluded: { plaud: ["claude-sub"] } }));
+
+    await expect(labeler({}).label(INPUT)).rejects.toThrow("switch exclude");
+    expect(calls()).toBe(0);
+    fs.writeFileSync(path.join(board, "claude-accounts-in-use.json"), JSON.stringify({ at: new Date().toISOString(), "claude-sub": { folder: "/accounts/second" } }));
+    await expect(labeler({}).label(INPUT)).resolves.toEqual(SUBSCRIPTION);
+    expect(calls()).toBe(1);
+  });
+
   it("signs in from the switchboard's account folder only while the file is fresh", () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), "plaud-account-"));
     const file = path.join(home, ".toolbox", "switchboard", "claude-accounts-in-use.json");
