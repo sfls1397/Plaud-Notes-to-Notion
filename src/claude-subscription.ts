@@ -40,6 +40,8 @@ export function accountFolder(home: string, now = Date.now()): string | undefine
   }
 }
 
+export class ClaudeAccountHeld extends ClaudeSubscriptionError {}
+
 export function primaryKeptOut(home: string): boolean {
   try {
     const file = path.join(home, ".toolbox", "switchboard", "policy.json");
@@ -179,7 +181,7 @@ export function claudeSubscription(request: ClaudeSubscriptionRequest, env: Node
   const home = childEnv.HOME || os.homedir();
   const primary = path.join(home, ".claude");
   if (path.resolve(childEnv.CLAUDE_CONFIG_DIR || primary) === primary && primaryKeptOut(home)) {
-    return Promise.reject(new ClaudeSubscriptionError("switch exclude keeps the primary Claude account out and no other account folder is published, so this call waits"));
+    return Promise.reject(new ClaudeAccountHeld("switch exclude keeps the primary Claude account out and no other account folder is published, so this call waits"));
   }
   const binary = claudeBinary(env);
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "claude-subscription-"));

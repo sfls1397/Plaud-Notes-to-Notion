@@ -177,7 +177,7 @@ describe("the Claude account in use", () => {
     fs.mkdirSync(board, { recursive: true });
     fs.writeFileSync(path.join(board, "policy.json"), JSON.stringify({ excluded: { plaud: ["claude-sub"] } }));
 
-    await expect(labeler({}).label(INPUT)).rejects.toThrow("switch exclude");
+    await expect(labeler({}).label(INPUT)).rejects.toMatchObject({ name: "LabelerPolicyHold", usageLimit: true });
     expect(calls()).toBe(0);
     fs.writeFileSync(path.join(board, "claude-accounts-in-use.json"), JSON.stringify({ at: new Date().toISOString(), "claude-sub": { folder: "/accounts/second" } }));
     await expect(labeler({}).label(INPUT)).resolves.toEqual(SUBSCRIPTION);
