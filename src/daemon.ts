@@ -93,6 +93,9 @@ export async function runDaemon(options: {
       if (mtime !== configMtime) {
         config = loadConfig(env);
         configMtime = mtime;
+        for (const name of onHold) {
+          if (!config.profiles[name]?.enabled || !config.profiles[name]?.ingest) onHold.delete(name);
+        }
         for (const t of timers.values()) {
           t.runtime = undefined;
           t.syncRuntime = undefined;

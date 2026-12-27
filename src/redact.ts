@@ -13,9 +13,9 @@ const BARE_VALUE = /(?:[^"'\s\\,]|,(?!\s*[\w*-]+\s*=)|\\+(?![\\"']))+/y;
 const OPENS_NESTED_VALUE = /[\w"'+/=~*$-]/y;
 const PARAMETER_NAME =
   /^(?:token|access_token|refresh_token|nonce|cnonce|realm|response|signature|username|opaque|uri|api[_-]?key|key|secret|credential|oauth_\w+)\s*=/i;
-const BEARER_QUOTED_PARAMETER = /\bBearer\s+(?:token|access_token|refresh_token|signature|api[_-]?key|key|secret|credential)=(\\*["'])/gi;
+const BEARER_QUOTED_PARAMETER = /\bBearer\s+(?:token|access_token|refresh_token|signature|api[_-]?key|key|secret|credential)[ \t]*=[ \t]*(\\*["'])/gi;
 const PARAMETERS_AFTER_SCHEME =
-  /(\bBearer[ \t]+\[REDACTED\](?=\\*["']))|authorization(?:\\*["'])?\s*[:=]\s*(?:\\*["'])?(?!(?:Bearer|Basic|Token|Api-?Key)\s)(?:\[REDACTED\]|[\w-]+)[ \t]+(?=[\w*-]+=(?:\\*["']|[^\s"',\\]*,\s*[\w*-]+=))/gi;
+  /(\bBearer[ \t]+\[REDACTED\](?:[ \t]*=[ \t]*)?(?=\\*["']))|authorization(?:\\*["'])?\s*[:=]\s*(?:\\*["'])?(?!(?:Bearer|Basic|Token|Api-?Key)\s)(?:\[REDACTED\]|[\w-]+)[ \t]+(?=[\w*-]+(?:[ \t]*=[ \t]*\\*["']|=[^\s"',\\]*,\s*[\w*-]+=))/gi;
 const NOT_A_SECRET = /^(?:(?:token|access_token|refresh_token|nonce|signature|response|username|realm|key)\s*=|Digest|OAuth|Signature|AWS4-HMAC-SHA256)$/i;
 
 function matchAt(pattern: RegExp, text: string, at: number): string {

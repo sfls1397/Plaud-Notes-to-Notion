@@ -148,6 +148,8 @@ it("hides the parameters left behind after Bearer or an unlisted Authorization s
     ['Authorization: Bearer token="synthetic value"', 'Authorization: Bearer [REDACTED]"[REDACTED]"'],
     ['Authorization: Bearer token="syntheticone", signature="synthetictwo"', 'Authorization: Bearer [REDACTED]"[REDACTED]", signature="[REDACTED]"'],
     ['Authorization: Hawk id="syntheticid", mac="syntheticmac"', 'Authorization: [REDACTED] [REDACTED], mac="[REDACTED]"'],
+    ['Authorization: Hawk id = "syntheticid", mac = "syntheticmac"', 'Authorization: [REDACTED] [REDACTED], mac = "[REDACTED]"'],
+    ['Authorization: Bearer token = "synthetic value"', 'Authorization: Bearer [REDACTED] = "[REDACTED]"'],
     ["authorization=Hawk id=syntheticid, mac=syntheticmac", "authorization=[REDACTED] [REDACTED], mac=[REDACTED]"],
     ['{"Authorization":"Bearer token=\\"synthetic value\\"","status":"x"}', '{"Authorization":"Bearer [REDACTED]","status":"x"}']
   ]) {

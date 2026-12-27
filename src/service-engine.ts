@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { isAnthropicModel } from "./constants.js";
+import { redactSecrets } from "./redact.js";
 
 const SOL_FAMILY = /^gpt-\d+(?:\.\d+)*-sol$/;
 const GROK_MODEL = /^grok-\d+(?:\.\d+)*$/;
@@ -24,7 +25,7 @@ export class ServiceModelError extends Error {
 
 export class ServiceHoldError extends ServiceModelError {
   constructor(why: string) {
-    super(`The switchboard is holding this service (${why}); notes wait until it hands out a route`);
+    super(`The switchboard is holding this service (${redactSecrets(why)}); notes wait until it hands out a route`);
     this.name = "ServiceHoldError";
   }
 }
