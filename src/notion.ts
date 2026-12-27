@@ -101,15 +101,30 @@ export function textToRichText(text: string): Array<Json> {
   return out;
 }
 
+const TURN_HEADER = /^.+ \d{2}:\d{2}:\d{2}$/;
+
+function turnRichText(turn: string[]): Json[] {
+  if (!TURN_HEADER.test(turn[0])) return textToRichText(turn.join("\n"));
+  const header = textToRichText(turn[0]).map((part) => ({ ...(part as object), annotations: { bold: true } }));
+  return turn.length > 1 ? [...header, ...textToRichText(`\n${turn.slice(1).join("\n")}`)] : header;
+}
+
 export function transcriptBlocks(text: string): Json[] {
-  const rich = textToRichText(text);
+  const turns: string[][] = [];
+  for (const line of text ? text.split("\n") : []) {
+    if (!turns.length || TURN_HEADER.test(line)) turns.push([line]);
+    else turns[turns.length - 1].push(line);
+  }
   const blocks: Json[] = [];
-  for (let i = 0; i < rich.length; i += NOTION_RICH_TEXT_PER_BLOCK) {
-    blocks.push({
-      object: "block",
-      type: "paragraph",
-      paragraph: { rich_text: rich.slice(i, i + NOTION_RICH_TEXT_PER_BLOCK) }
-    });
+  for (const turn of turns) {
+    const rich = turnRichText(turn);
+    for (let i = 0; i < rich.length; i += NOTION_RICH_TEXT_PER_BLOCK) {
+      blocks.push({
+        object: "block",
+        type: "paragraph",
+        paragraph: { rich_text: rich.slice(i, i + NOTION_RICH_TEXT_PER_BLOCK) }
+      });
+    }
   }
   return blocks.length ? blocks : [{ object: "block", type: "paragraph", paragraph: { rich_text: [] } }];
 }
@@ -271,8 +286,13 @@ export class HttpNotionStore implements NotionStore {
       properties: this.props(row, schema),
       children: blocks.slice(0, 100)
     });
-    for (let i = 100; i < blocks.length; i += 100) {
-      await this.api("PATCH", `/blocks/${String(page.id)}/children`, { children: blocks.slice(i, i + 100) });
+    try {
+      for (let i = 100; i < blocks.length; i += 100) {
+        await this.api("PATCH", `/blocks/${String(page.id)}/children`, { children: blocks.slice(i, i + 100) });
+      }
+    } catch (err) {
+      await this.api("PATCH", `/pages/${String(page.id)}`, { in_trash: true }).catch(() => undefined);
+      throw err;
     }
     return { id: String(page.id) };
   }

@@ -6,6 +6,7 @@ import {
   meetingTitle,
   formatTranscript
 } from "../src/format.js";
+import { transcriptBlocks } from "../src/notion.js";
 
 const fixture = (name: string) => fs.readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
 
@@ -74,5 +75,15 @@ describe("cleanParticipants / meetingTitle", () => {
     expect(meetingTitle("09-25 Casual Chat: Scheduling a Meet-Up with Alex Example")).toBe("Casual Chat: Scheduling a Meet-Up with Alex Example");
     expect(meetingTitle("Example Mentoring at Example Company")).toBe("Example Mentoring at Example Company");
     expect(meetingTitle("T1U2 CGM")).toBe("T1U2 CGM");
+  });
+});
+
+describe("transcript page", () => {
+  it("gives each speaker turn its own paragraph with a bold speaker line, and the words stay the same", () => {
+    const text = "Ann 00:00:01\nHello there.\nBen Lee 00:00:05\nHi.";
+    const blocks = transcriptBlocks(text) as Array<{ paragraph: { rich_text: Array<{ text: { content: string }; annotations?: { bold?: boolean } }> } }>;
+    expect(blocks).toHaveLength(2);
+    expect(blocks[1].paragraph.rich_text.map((r) => [r.text.content, !!r.annotations?.bold])).toEqual([["Ben Lee 00:00:05", true], ["\nHi.", false]]);
+    expect(blocks.map((b) => b.paragraph.rich_text.map((r) => r.text.content).join("")).join("\n")).toBe(text);
   });
 });

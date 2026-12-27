@@ -77,7 +77,7 @@ describe("HttpNotionStore", () => {
     expect(sleeps).toEqual([]);
   });
 
-  it("never retries an append on a 502, for the same reason as a create", async () => {
+  it("never retries an append on a 502, and trashes the half-written page so the next run writes it whole", async () => {
     const { store, calls, sleeps } = notionWith((method, url) => {
       if (method === "PATCH" && url.includes("/children")) return { status: 502, body: {} };
       if (method === "POST" && url.endsWith("/pages")) return { status: 200, body: { id: "page-1" } };
@@ -85,7 +85,8 @@ describe("HttpNotionStore", () => {
     });
     const long = "x".repeat(2000 * 100 * 101);
     await expect(store.createTranscript(ROW, long)).rejects.toBeInstanceOf(NotionError);
-    expect(calls.filter((c) => c.method === "PATCH")).toHaveLength(1);
+    expect(calls.filter((c) => c.method === "PATCH" && c.url.includes("/children"))).toHaveLength(1);
+    expect(calls.filter((c) => c.method === "PATCH" && c.url.endsWith("/pages/page-1"))).toHaveLength(1);
     expect(sleeps).toEqual([]);
   });
 
