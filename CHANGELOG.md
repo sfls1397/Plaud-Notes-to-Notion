@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.21
+
+- Transcript pages give each speaker turn its own paragraph with a bold speaker line, so they are no longer one block of text. The words are unchanged. Pages already written stay as they are.
+- A transcript too large for one formatted Notion write is written unformatted, as before, so a page is never left half written because of the formatting.
+
 ## 1.2.20
 
 - While the Toolbox switchboard holds Plaud's labels because no route has room, the service now says so once, with the reason, and waits. Before this it logged a "route is incomplete" error for each profile at every poll. Transcript sync continues. `once`, `replay` and `doctor` stop with the same reason.

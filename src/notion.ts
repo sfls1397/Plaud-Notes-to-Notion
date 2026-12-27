@@ -35,7 +35,7 @@ export interface NotionStore {
   schema(): Promise<PlaudNotesSchema>;
   rowsAtMinute(minuteIso: string): Promise<NotionRow[]>;
   createSummary(row: NewRow, markdown: string): Promise<{ id: string; usedFallback: boolean }>;
-  createTranscript(row: NewRow, text: string): Promise<{ id: string }>;
+  createTranscript(row: NewRow, text: string, headers?: ReadonlyMap<number, string>): Promise<{ id: string }>;
   summariesEditedSince(sinceIso: string): Promise<NotionRow[]>;
   rowsRecordedSince(sinceIso: string): Promise<NotionRow[]>;
   updateRow(pageId: string, patch: { title?: string; participants?: string[] }): Promise<void>;
@@ -101,8 +101,10 @@ export function textToRichText(text: string): Array<Json> {
   return out;
 }
 
-export function transcriptBlocks(text: string): Json[] {
-  const rich = textToRichText(text);
+const NOTION_CREATE_BLOCKS = 100;
+const NOTION_CREATE_BYTES = 450_000;
+
+function paragraphs(rich: Json[]): Json[] {
   const blocks: Json[] = [];
   for (let i = 0; i < rich.length; i += NOTION_RICH_TEXT_PER_BLOCK) {
     blocks.push({
@@ -111,6 +113,30 @@ export function transcriptBlocks(text: string): Json[] {
       paragraph: { rich_text: rich.slice(i, i + NOTION_RICH_TEXT_PER_BLOCK) }
     });
   }
+  return blocks;
+}
+
+function turnRichText(turn: string[], named: boolean, follows: boolean): Json[] {
+  const lead = follows ? "\n\n" : "";
+  if (!named) return textToRichText(lead + turn.join("\n"));
+  const header = textToRichText(lead + turn[0]).map((part) => ({ ...(part as object), annotations: { bold: true } }));
+  return turn.length > 1 ? [...header, ...textToRichText(`\n${turn.slice(1).join("\n")}`)] : header;
+}
+
+export function transcriptBlocks(text: string, headers: ReadonlyMap<number, string> = new Map()): Json[] {
+  const turns: Array<{ named: boolean; lines: string[] }> = [];
+  for (const [at, line] of (text ? text.split("\n") : []).entries()) {
+    const named = headers.get(at) === line;
+    if (!turns.length || named) turns.push({ named, lines: [line] });
+    else turns[turns.length - 1].lines.push(line);
+  }
+  const readable: Json[] = [];
+  const perBlock = Math.ceil(turns.length / NOTION_CREATE_BLOCKS);
+  for (let i = 0; i < turns.length; i += perBlock) {
+    readable.push(...paragraphs(turns.slice(i, i + perBlock).flatMap((turn, n) => turnRichText(turn.lines, turn.named, n > 0))));
+  }
+  const fits = readable.length <= NOTION_CREATE_BLOCKS && Buffer.byteLength(JSON.stringify(readable)) <= NOTION_CREATE_BYTES;
+  const blocks = fits ? readable : paragraphs(textToRichText(text));
   return blocks.length ? blocks : [{ object: "block", type: "paragraph", paragraph: { rich_text: [] } }];
 }
 
@@ -263,9 +289,9 @@ export class HttpNotionStore implements NotionStore {
     }
   }
 
-  async createTranscript(row: NewRow, text: string): Promise<{ id: string }> {
+  async createTranscript(row: NewRow, text: string, headers?: ReadonlyMap<number, string>): Promise<{ id: string }> {
     const schema = await this.schema();
-    const blocks = transcriptBlocks(text);
+    const blocks = transcriptBlocks(text, headers);
     const page = await this.api("POST", "/pages", {
       parent: { type: "data_source_id", data_source_id: this.options.dataSourceId },
       properties: this.props(row, schema),

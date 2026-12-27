@@ -51,8 +51,22 @@ export function formatOffset(ms: number): string {
   return [h, m, s].map((n) => String(n).padStart(2, "0")).join(":");
 }
 
+export function turnHeader(segment: PlaudSegment): string {
+  return `${segment.speaker} ${formatOffset(segment.startMs)}`;
+}
+
+export function turnHeaders(segments: PlaudSegment[]): Map<number, string> {
+  const headers = new Map<number, string>();
+  let line = 0;
+  for (const segment of segments) {
+    headers.set(line, turnHeader(segment));
+    line += 1 + segment.text.split("\n").length;
+  }
+  return headers;
+}
+
 export function formatTranscript(segments: PlaudSegment[]): string {
-  return segments.map((s) => `${s.speaker} ${formatOffset(s.startMs)}\n${s.text}`).join("\n");
+  return segments.map((s) => `${turnHeader(s)}\n${s.text}`).join("\n");
 }
 
 export function recordedMinute(startAt: Date): string {
