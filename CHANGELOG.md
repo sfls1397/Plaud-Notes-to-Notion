@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.20
 
 - While the Toolbox switchboard holds Plaud's labels because no route has room, the service now says so once, with the reason, and waits. Before this it logged a "route is incomplete" error for each profile at every poll. Transcript sync continues.
 - Error messages and logs now also redact the quoted values left after `Bearer token="..."`, and the parameters of an `Authorization` scheme that is not listed (such as `Hawk id="...", mac="..."`).
