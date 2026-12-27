@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- While the Toolbox switchboard holds Plaud's labels because no route has room, the service now says so once, with the reason, and waits. Before this it logged a "route is incomplete" error for each profile at every poll. Transcript sync continues.
+- Error messages and logs now also redact the quoted values left after `Bearer token="..."`, and the parameters of an `Authorization` scheme that is not listed (such as `Hawk id="...", mac="..."`).
 - Error messages and logs now redact every parameter of an `Authorization` header (also `Digest`), not only the first, and a quoted token is redacted whole when it holds a space, comma, `}` or `]`. Before this, the rest of such a token stayed visible.
 - A stop signal during a transcript or deletion sync now ends the sync after the pair in hand, and no deletion sync starts after a stop. Before this, a long sync ran on until launchd killed the daemon.
 

@@ -4,6 +4,7 @@ Code comments are banned here (docs/TYPES-AND-LINT.md → The comment ban), so e
 
 | Guard | File | Why |
 |---|---|---|
+| Newer `Authorization` hiding runs on the output of the older passes, never on their input | `src/redact.ts` `redactLeftoverParameters` | Hiding first changes how the older passes read the text, and fuzzing showed it uncovered values they had hidden. |
 | A 404 on a page is never a deletion | `src/notion.ts` `pageState` | A 404 means permanently deleted or access lost. Only an explicit trashed page is a deletion. Held by the test "does nothing when a page 404s" in `tests/sync.test.ts`. |
 | The Keychain password goes on stdin of `security -i`, never on its command line | `src/secrets.ts` | An argument shows in `ps`. `-U` updates an existing item. The write needs the GUI Terminal.app session on the Mini and fails without it. |
 | A refresh re-reads the Keychain first | `src/plaud/session.ts` | The daemon and a manual CLI run share one sign-in. If the other process already rotated the refresh token, use it instead of burning ours. |

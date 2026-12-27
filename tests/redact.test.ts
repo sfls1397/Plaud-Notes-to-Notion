@@ -142,3 +142,17 @@ it("hides a whole spaced token when its closing quote is followed by an encoded 
     }
   }
 });
+
+it("hides the parameters left behind after Bearer or an unlisted Authorization scheme", () => {
+  for (const [input, expected] of [
+    ['Authorization: Bearer token="synthetic value"', 'Authorization: Bearer [REDACTED]"[REDACTED]"'],
+    ['Authorization: Bearer token="syntheticone", signature="synthetictwo"', 'Authorization: Bearer [REDACTED]"[REDACTED]", signature="[REDACTED]"'],
+    ['Authorization: Hawk id="syntheticid", mac="syntheticmac"', 'Authorization: [REDACTED] [REDACTED], mac="[REDACTED]"'],
+    ['Authorization: Hawk id = "syntheticid", mac = "syntheticmac"', 'Authorization: [REDACTED] [REDACTED], mac = "[REDACTED]"'],
+    ['Authorization: Bearer token = "synthetic value"', 'Authorization: Bearer [REDACTED] = "[REDACTED]"'],
+    ["authorization=Hawk id=syntheticid, mac=syntheticmac", "authorization=[REDACTED] [REDACTED], mac=[REDACTED]"],
+    ['{"Authorization":"Bearer token=\\"synthetic value\\"","status":"x"}', '{"Authorization":"Bearer [REDACTED]","status":"x"}']
+  ]) {
+    expect(redactSecrets(input)).toBe(expected);
+  }
+});

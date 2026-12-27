@@ -43,10 +43,10 @@ afterEach(async () => {
 const engine = (name: string) => fs.writeFileSync(policy, JSON.stringify({ version: 1, engine: name, generation: name, updated_at: "2026-11-03T00:00:00Z" }));
 const quiet = { verbose: false, info: () => {}, warn: () => {}, error: () => {} };
 
-function start(profile: { ingest: boolean; syncTranscripts: boolean }): Promise<number> {
+function start(profile: { ingest: boolean; syncTranscripts: boolean }, log = quiet): Promise<number> {
   saveConfig(parseConfig({ pollSeconds: 10, syncSeconds: 60, profiles: { fixture: { enabled: true, ...profile,
     owner: "Alex Example", notionDataSourceId: "0".repeat(32), startAfter: "2026-01-01T00:00:00Z" } } }), env);
-  return runDaemon({ store: new MemorySecretStore(), env, signal: controller.signal, log: quiet });
+  return runDaemon({ store: new MemorySecretStore(), env, signal: controller.signal, log });
 }
 
 it.each(["SIGTERM", "SIGINT"] as const)("drains active ingestion before releasing the lock on %s", async (signal) => {
@@ -150,4 +150,22 @@ it("does not let the Claude billing setting hold notes on the Sol engine", async
   void start({ ingest: true, syncTranscripts: false });
   await vi.advanceTimersByTimeAsync(0);
   expect(labeled).toBe(true);
+});
+
+it("warns once while the switchboard holds the notes, keeps syncing, and labels again when a route is handed out", async () => {
+  const log = { verbose: false, info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+  const routes = path.join(root, ".toolbox", "switchboard", "service-routes.json");
+  fs.mkdirSync(path.dirname(routes), { recursive: true });
+  const publish = (entry: object) => fs.writeFileSync(routes,
+    JSON.stringify({ version: 1, at: new Date().toISOString(), services: { plaud: entry } }), { mode: 0o600 });
+  publish({ route: "claude-sub@switchboard-hold", held: true, why: "past its line" });
+  void start({ ingest: true, syncTranscripts: true }, log);
+  await vi.advanceTimersByTimeAsync(61_000);
+  expect(log.warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("holding this service (past its line)"));
+  expect(log.error).not.toHaveBeenCalled();
+  expect(mocks.ingest).not.toHaveBeenCalled();
+  expect(mocks.sync).toHaveBeenCalled();
+  publish({ route: "claude-sub" });
+  await vi.advanceTimersByTimeAsync(1100);
+  expect(mocks.ingest).toHaveBeenCalled();
 });

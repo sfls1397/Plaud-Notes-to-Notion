@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { isAnthropicModel } from "./constants.js";
+import { redactSecrets } from "./redact.js";
 
 const SOL_FAMILY = /^gpt-\d+(?:\.\d+)*-sol$/;
 const GROK_MODEL = /^grok-\d+(?:\.\d+)*$/;
@@ -19,6 +20,13 @@ export class ServiceModelError extends Error {
   constructor(message: string, readonly usageLimit = false) {
     super(message);
     this.name = "ServiceModelError";
+  }
+}
+
+export class ServiceHoldError extends ServiceModelError {
+  constructor(why: string) {
+    super(`The switchboard is holding this service (${redactSecrets(why)}); notes wait until it hands out a route`);
+    this.name = "ServiceHoldError";
   }
 }
 
@@ -94,6 +102,7 @@ function publishedRoute(env: NodeJS.ProcessEnv, now: number): Record<string, unk
 
 export function switchboardRoute(env: NodeJS.ProcessEnv, now = Date.now()): SwitchboardRoute | null {
   const entry = publishedRoute(env, now);
+  if (entry?.held === true) throw new ServiceHoldError(typeof entry.why === "string" ? entry.why : "no reason given");
   const route = entry?.route;
   const named = typeof route === "string" ? ROUTE_NAME.exec(route) : null;
   if (!entry || !named) return null;

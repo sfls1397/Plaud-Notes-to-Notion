@@ -92,6 +92,13 @@ describe("the switchboard's route for Plaud", () => {
     expect(() => labelerSelection("claude-haiku-9-1", h.env)).toThrow("incomplete");
   });
 
+  it("says it is on hold, before a poll and during one, when the switchboard has no route", () => {
+    const h = home();
+    publish(h.root, { route: "claude-sub@switchboard-hold", held: true, why: "past its line: Bearer syntheticvalue" });
+    expect(() => labelerSelection("claude-haiku-9-1", h.env)).toThrow("holding this service (past its line: Bearer [REDACTED])");
+    expect(billingGuard("subscription-only", h.env, "claude-sub")).toThrow("holding this service (past its line: Bearer [REDACTED])");
+  });
+
   it("holds the notes instead of moving to another key or route", async () => {
     const h = home();
     publish(h.root, secondKey);
