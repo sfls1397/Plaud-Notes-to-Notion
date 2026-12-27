@@ -6,7 +6,7 @@ import {
   formatTranscript,
   meetingTitle,
   recordedMinute,
-  turnHeader
+  turnHeaders
 } from "./format.js";
 import { LabelerPolicyHold, LlmError, type Labeler } from "./llm.js";
 import { ModelResolveError } from "./model-version.js";
@@ -109,7 +109,7 @@ export interface PreparedRecording {
   recorded: string;
   summaryMarkdown: string;
   transcriptText: string;
-  transcriptHeaders: string[];
+  transcriptHeaders: Map<number, string>;
   plaudTitle: string;
   ssnRedactions: number;
   cardRedactions: number;
@@ -126,7 +126,7 @@ export function prepareRecording(rec: PlaudRecording): PreparedRecording {
     recorded: recordedMinute(rec.startAt as Date),
     summaryMarkdown: cleanSummaryMarkdown(redacted.texts.summary),
     transcriptText: redacted.texts.transcript,
-    transcriptHeaders: rec.segments.map(turnHeader),
+    transcriptHeaders: turnHeaders(rec.segments),
     plaudTitle: redacted.texts.title,
     ssnRedactions: redacted.count,
     cardRedactions: cards.count

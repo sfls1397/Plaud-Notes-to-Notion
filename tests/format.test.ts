@@ -81,15 +81,16 @@ describe("cleanParticipants / meetingTitle", () => {
 describe("transcript page", () => {
   it("gives each speaker turn its own paragraph with a bold speaker line, and the words stay the same", () => {
     const text = "Ann 00:00:01\nHello there.\nBen Lee 00:00:05\nHi.";
-    const blocks = transcriptBlocks(text, ["Ann 00:00:01", "Ben Lee 00:00:05"]) as Array<{ paragraph: { rich_text: Array<{ text: { content: string }; annotations?: { bold?: boolean } }> } }>;
+    const blocks = transcriptBlocks(text, new Map([[0, "Ann 00:00:01"], [2, "Ben Lee 00:00:05"]])) as Array<{ paragraph: { rich_text: Array<{ text: { content: string }; annotations?: { bold?: boolean } }> } }>;
     expect(blocks).toHaveLength(2);
     expect(blocks[1].paragraph.rich_text.map((r) => [r.text.content, !!r.annotations?.bold])).toEqual([["Ben Lee 00:00:05", true], ["\nHi.", false]]);
     expect(blocks.map((b) => b.paragraph.rich_text.map((r) => r.text.content).join("")).join("\n")).toBe(text);
   });
 
   it("bolds only the recording's own speaker lines, and a long one still goes in a single request", () => {
-    const headers = Array.from({ length: 250 }, (_, i) => `Ann ${i}`);
-    const text = headers.map((h) => `${h}\nmeet at 10:30:00`).join("\n");
+    const names = Array.from({ length: 250 }, (_, i) => `Ann ${i}`);
+    const text = names.map((h, i) => `${h}\nmeet at\n${names[i + 1] ?? "10:30:00"}`).join("\n");
+    const headers = new Map(names.map((h, i) => [i * 3, h]));
     const blocks = transcriptBlocks(text, headers) as Array<{ paragraph: { rich_text: Array<{ text: { content: string }; annotations?: { bold?: boolean } }> } }>;
     expect(blocks.length).toBeLessThanOrEqual(100);
     expect(blocks.flatMap((b) => b.paragraph.rich_text).filter((r) => r.annotations?.bold)).toHaveLength(250);

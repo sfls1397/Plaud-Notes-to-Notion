@@ -35,7 +35,7 @@ export interface NotionStore {
   schema(): Promise<PlaudNotesSchema>;
   rowsAtMinute(minuteIso: string): Promise<NotionRow[]>;
   createSummary(row: NewRow, markdown: string): Promise<{ id: string; usedFallback: boolean }>;
-  createTranscript(row: NewRow, text: string, headers?: string[]): Promise<{ id: string }>;
+  createTranscript(row: NewRow, text: string, headers?: ReadonlyMap<number, string>): Promise<{ id: string }>;
   summariesEditedSince(sinceIso: string): Promise<NotionRow[]>;
   rowsRecordedSince(sinceIso: string): Promise<NotionRow[]>;
   updateRow(pageId: string, patch: { title?: string; participants?: string[] }): Promise<void>;
@@ -123,17 +123,17 @@ function turnRichText(turn: string[], named: boolean, follows: boolean): Json[] 
   return turn.length > 1 ? [...header, ...textToRichText(`\n${turn.slice(1).join("\n")}`)] : header;
 }
 
-export function transcriptBlocks(text: string, headers: string[] = []): Json[] {
-  const known = new Set(headers);
-  const turns: string[][] = [];
-  for (const line of text ? text.split("\n") : []) {
-    if (!turns.length || known.has(line)) turns.push([line]);
-    else turns[turns.length - 1].push(line);
+export function transcriptBlocks(text: string, headers: ReadonlyMap<number, string> = new Map()): Json[] {
+  const turns: Array<{ named: boolean; lines: string[] }> = [];
+  for (const [at, line] of (text ? text.split("\n") : []).entries()) {
+    const named = headers.get(at) === line;
+    if (!turns.length || named) turns.push({ named, lines: [line] });
+    else turns[turns.length - 1].lines.push(line);
   }
   const readable: Json[] = [];
   const perBlock = Math.ceil(turns.length / NOTION_CREATE_BLOCKS);
   for (let i = 0; i < turns.length; i += perBlock) {
-    readable.push(...paragraphs(turns.slice(i, i + perBlock).flatMap((turn, n) => turnRichText(turn, known.has(turn[0]), n > 0))));
+    readable.push(...paragraphs(turns.slice(i, i + perBlock).flatMap((turn, n) => turnRichText(turn.lines, turn.named, n > 0))));
   }
   const fits = readable.length <= NOTION_CREATE_BLOCKS && Buffer.byteLength(JSON.stringify(readable)) <= NOTION_CREATE_BYTES;
   const blocks = fits ? readable : paragraphs(textToRichText(text));
@@ -289,7 +289,7 @@ export class HttpNotionStore implements NotionStore {
     }
   }
 
-  async createTranscript(row: NewRow, text: string, headers: string[] = []): Promise<{ id: string }> {
+  async createTranscript(row: NewRow, text: string, headers?: ReadonlyMap<number, string>): Promise<{ id: string }> {
     const schema = await this.schema();
     const blocks = transcriptBlocks(text, headers);
     const page = await this.api("POST", "/pages", {

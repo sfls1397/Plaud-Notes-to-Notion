@@ -55,6 +55,16 @@ export function turnHeader(segment: PlaudSegment): string {
   return `${segment.speaker} ${formatOffset(segment.startMs)}`;
 }
 
+export function turnHeaders(segments: PlaudSegment[]): Map<number, string> {
+  const headers = new Map<number, string>();
+  let line = 0;
+  for (const segment of segments) {
+    headers.set(line, turnHeader(segment));
+    line += 1 + segment.text.split("\n").length;
+  }
+  return headers;
+}
+
 export function formatTranscript(segments: PlaudSegment[]): string {
   return segments.map((s) => `${turnHeader(s)}\n${s.text}`).join("\n");
 }
