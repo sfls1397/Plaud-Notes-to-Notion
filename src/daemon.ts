@@ -13,7 +13,7 @@ import type { SecretStore } from "./secrets.js";
 import { loadState, pruneState, saveState } from "./state.js";
 import { runDeletionSync, runSync } from "./sync.js";
 import { labelerGuard } from "./llm.js";
-import { labelerSelection } from "./service-engine.js";
+import { labelerSelection, ServiceHoldError } from "./service-engine.js";
 
 const DEEP_SCAN_EVERY_MS = 10 * 60_000;
 const ALERT_EVERY_MS = 6 * 3_600_000;
@@ -70,6 +70,7 @@ export async function runDaemon(options: {
   let config: AppConfig = loadConfig(env);
   let configMtime = fs.statSync(getConfigPath(env)).mtimeMs;
   const timers = new Map<string, ProfileTimers>();
+  const onHold = new Set<string>();
   log.info(`Daemon started (poll ${config.pollSeconds}s, sync ${config.syncSeconds}s, model ${config.llmModel}/${config.llmEffort}).`);
 
   const reportError = (name: string, credentials: string, err: unknown) => {
@@ -115,8 +116,16 @@ export async function runDaemon(options: {
       let selection;
       try {
         selection = profile.ingest ? labelerSelection(config.llmModel, env) : undefined;
+        if (onHold.delete(name) && !onHold.size) log.info("The switchboard hold ended; notes resume.");
       } catch (error) {
-        if (now >= t.nextPoll) {
+        if (error instanceof ServiceHoldError) {
+          if (!onHold.has(name)) {
+            if (!onHold.size) log.warn(error.message);
+            onHold.add(name);
+            updateStatus(name, { lastError: error.message, lastErrorAt: new Date(now).toISOString() }, env);
+          }
+        } else if (now >= t.nextPoll) {
+          onHold.delete(name);
           reportError(name, profile.credentials, error);
           t.nextPoll = now + config.pollSeconds * 1000;
         }

@@ -13,6 +13,9 @@ const BARE_VALUE = /(?:[^"'\s\\,]|,(?!\s*[\w*-]+\s*=)|\\+(?![\\"']))+/y;
 const OPENS_NESTED_VALUE = /[\w"'+/=~*$-]/y;
 const PARAMETER_NAME =
   /^(?:token|access_token|refresh_token|nonce|cnonce|realm|response|signature|username|opaque|uri|api[_-]?key|key|secret|credential|oauth_\w+)\s*=/i;
+const BEARER_QUOTED_PARAMETER = /\bBearer\s+(?:token|access_token|refresh_token|signature|api[_-]?key|key|secret|credential)=(\\*["'])/gi;
+const PARAMETERS_AFTER_SCHEME =
+  /(\bBearer[ \t]+\[REDACTED\](?=\\*["']))|authorization(?:\\*["'])?\s*[:=]\s*(?:\\*["'])?(?!(?:Bearer|Basic|Token|Api-?Key)\s)(?:\[REDACTED\]|[\w-]+)[ \t]+(?=[\w*-]+=(?:\\*["']|[^\s"',\\]*,\s*[\w*-]+=))/gi;
 const NOT_A_SECRET = /^(?:(?:token|access_token|refresh_token|nonce|signature|response|username|realm|key)\s*=|Digest|OAuth|Signature|AWS4-HMAC-SHA256)$/i;
 
 function matchAt(pattern: RegExp, text: string, at: number): string {
@@ -64,15 +67,11 @@ function replaceSpans(text: string, spans: Array<[number, number]>): string {
   return out + text.slice(copied);
 }
 
-function redactAuthorization(text: string): string {
+function credentialHider(text: string) {
   const hidden: Array<[number, number]> = [];
   const hide = (from: number, to: number) => {
     if (to > from) hidden.push([from, to]);
   };
-  for (const found of text.matchAll(AUTHORIZATION_PATTERN)) {
-    const [whole, prefix = "", value = ""] = found;
-    if (!NOT_A_SECRET.test(value)) hide(found.index + prefix.length, found.index + whole.length);
-  }
   const hideValue = (at: number): { end: number; isParameter: boolean } => {
     const name = matchAt(NAME_BEFORE_QUOTE, text, at);
     const quote = matchAt(OPENING_QUOTE, text, at + name.length);
@@ -87,16 +86,25 @@ function redactAuthorization(text: string): string {
     hide(at, at + bare.length);
     return { end: at + bare.length, isParameter: /^[\w*-]+=(?!=)/.test(bare) };
   };
-  const hideCredential = (at: number): number => {
+  const hideCredential = (at: number, listFollows = false): number => {
     const first = hideValue(at);
     let end = first.end;
-    while (first.isParameter) {
+    while (first.isParameter || listFollows) {
       const next = matchAt(NEXT_PARAMETER, text, end);
       if (!next) break;
       end = hideValue(end + next.length).end;
     }
     return end;
   };
+  return { hide, hideCredential, redacted: () => replaceSpans(text, hidden) };
+}
+
+function redactAuthorization(text: string): string {
+  const { hide, hideCredential, redacted } = credentialHider(text);
+  for (const found of text.matchAll(AUTHORIZATION_PATTERN)) {
+    const [whole, prefix = "", value = ""] = found;
+    if (!NOT_A_SECRET.test(value)) hide(found.index + prefix.length, found.index + whole.length);
+  }
   const hideQuotedHeader = (at: number, quote: string): number => {
     const { valueEnd, after, closed } = closingQuote(text, at, quote);
     if (closed && matchesAt(OPENS_NESTED_VALUE, text, after)) return hideCredential(at);
@@ -109,7 +117,18 @@ function redactAuthorization(text: string): string {
     const at = header.index + header[0].length;
     AUTHORIZATION_HEADER.lastIndex = header[1] ? hideQuotedHeader(at, header[1]) : hideCredential(at);
   }
-  return replaceSpans(text, hidden);
+  return redacted();
+}
+
+function redactLeftoverParameters(original: string, redactedOnce: string): string {
+  const { hideCredential, redacted } = credentialHider(redactedOnce);
+  const eatenQuotes = new Set(Array.from(original.matchAll(BEARER_QUOTED_PARAMETER), (found) => found[1]));
+  for (const found of redactedOnce.matchAll(PARAMETERS_AFTER_SCHEME)) {
+    const at = found.index + found[0].length;
+    if (found[1] && !eatenQuotes.has(matchAt(OPENING_QUOTE, redactedOnce, at))) continue;
+    hideCredential(at, Boolean(found[1]));
+  }
+  return redacted();
 }
 
 export function redactSecrets(text: string): string {
@@ -127,7 +146,8 @@ export function redactSecrets(text: string): string {
       if (m) return `${m}[REDACTED]`;
       return "[REDACTED]";
     });
-  return redactAuthorization(labeled).replace(/\beyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, "[REDACTED]");
+  const hidden = redactAuthorization(labeled).replace(/\beyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, "[REDACTED]");
+  return redactLeftoverParameters(text, hidden);
 }
 
 export function looksLikeSecret(value: string): boolean {

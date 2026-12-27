@@ -22,6 +22,13 @@ export class ServiceModelError extends Error {
   }
 }
 
+export class ServiceHoldError extends ServiceModelError {
+  constructor(why: string) {
+    super(`The switchboard is holding this service (${why}); notes wait until it hands out a route`);
+    this.name = "ServiceHoldError";
+  }
+}
+
 export function serviceSelection(env: NodeJS.ProcessEnv = process.env): ServiceSelection {
   const policy = policySelection(env);
   const route = switchboardRoute(env)?.route;
@@ -94,6 +101,7 @@ function publishedRoute(env: NodeJS.ProcessEnv, now: number): Record<string, unk
 
 export function switchboardRoute(env: NodeJS.ProcessEnv, now = Date.now()): SwitchboardRoute | null {
   const entry = publishedRoute(env, now);
+  if (entry?.held === true) throw new ServiceHoldError(typeof entry.why === "string" ? entry.why : "no reason given");
   const route = entry?.route;
   const named = typeof route === "string" ? ROUTE_NAME.exec(route) : null;
   if (!entry || !named) return null;
