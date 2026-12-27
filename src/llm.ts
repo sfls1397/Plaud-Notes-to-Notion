@@ -1,4 +1,4 @@
-import { ClaudeSubscriptionError, claudeSubscription } from "./claude-subscription.js";
+import { ClaudeAccountHeld, ClaudeSubscriptionError, claudeSubscription } from "./claude-subscription.js";
 import { isAnthropicModel, LLM_TRANSCRIPT_CHARS } from "./constants.js";
 import { launchModel, recordEffectiveModel } from "./model-version.js";
 import { claudeBilling, selectionBilling, switchboardRoute, serviceModel, ServiceHoldError, ServiceModelError, type ClaudeBilling, type ServiceSelection } from "./service-engine.js";
@@ -221,6 +221,7 @@ export class ClaudeSubscriptionLabeler implements Labeler {
         env
       );
     } catch (error) {
+      if (error instanceof ClaudeAccountHeld) throw new LabelerPolicyHold(error.message);
       if (error instanceof ClaudeSubscriptionError) {
         const permanent = /reply refused|Only Claude Haiku/.test(error.message);
         throw new LlmError(error.message, !permanent, error.usageLimit, error.planLimit);
@@ -341,7 +342,7 @@ export class ClaudeLabeler implements Labeler {
     try {
       return await this.subscription.label(input);
     } catch (error) {
-      if (error instanceof LlmError && error.usageLimit && !(this.api && error.planLimit)) {
+      if (error instanceof LlmError && !(error instanceof LabelerPolicyHold) && error.usageLimit && !(this.api && error.planLimit)) {
         claudeWaitUntil = this.now() + CLAUDE_API_HOLD_MS;
         this.log("Claude subscription is at a usage limit: no labels are attempted for the next 15 minutes, then the subscription again.");
       }

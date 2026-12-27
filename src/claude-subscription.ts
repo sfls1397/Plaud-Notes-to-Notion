@@ -40,6 +40,19 @@ export function accountFolder(home: string, now = Date.now()): string | undefine
   }
 }
 
+export class ClaudeAccountHeld extends ClaudeSubscriptionError {}
+
+export function primaryKeptOut(home: string): boolean {
+  try {
+    const file = path.join(home, ".toolbox", "switchboard", "policy.json");
+    const policy = JSON.parse(fs.readFileSync(file, "utf8")) as { excluded?: { plaud?: unknown } };
+    const slots = policy.excluded?.plaud;
+    return Array.isArray(slots) && slots.includes("claude-sub");
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== "ENOENT";
+  }
+}
+
 export function subscriptionEnv(env: NodeJS.ProcessEnv = process.env, configDir?: string | null): NodeJS.ProcessEnv {
   const out: NodeJS.ProcessEnv = {};
   for (const name of SUBSCRIPTION_ENV_KEEP) {
@@ -165,6 +178,11 @@ export function claudeSubscription(request: ClaudeSubscriptionRequest, env: Node
     return Promise.reject(new ClaudeSubscriptionError("Invalid Claude subscription timeout"));
   }
   const childEnv = subscriptionEnv(env, request.configDir);
+  const home = childEnv.HOME || os.homedir();
+  const primary = path.join(home, ".claude");
+  if (path.resolve(childEnv.CLAUDE_CONFIG_DIR || primary) === primary && primaryKeptOut(home)) {
+    return Promise.reject(new ClaudeAccountHeld("switch exclude keeps the primary Claude account out and no other account folder is published, so this call waits"));
+  }
   const binary = claudeBinary(env);
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "claude-subscription-"));
   return new Promise<string>((resolve, reject) => {
