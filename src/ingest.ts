@@ -5,7 +5,8 @@ import {
   cleanTitle,
   formatTranscript,
   meetingTitle,
-  recordedMinute
+  recordedMinute,
+  turnHeader
 } from "./format.js";
 import { LabelerPolicyHold, LlmError, type Labeler } from "./llm.js";
 import { ModelResolveError } from "./model-version.js";
@@ -108,6 +109,7 @@ export interface PreparedRecording {
   recorded: string;
   summaryMarkdown: string;
   transcriptText: string;
+  transcriptHeaders: string[];
   plaudTitle: string;
   ssnRedactions: number;
   cardRedactions: number;
@@ -124,6 +126,7 @@ export function prepareRecording(rec: PlaudRecording): PreparedRecording {
     recorded: recordedMinute(rec.startAt as Date),
     summaryMarkdown: cleanSummaryMarkdown(redacted.texts.summary),
     transcriptText: redacted.texts.transcript,
+    transcriptHeaders: rec.segments.map(turnHeader),
     plaudTitle: redacted.texts.title,
     ssnRedactions: redacted.count,
     cardRedactions: cards.count
@@ -230,7 +233,8 @@ async function processOne(deps: IngestDeps, file: PlaudFileListing, st: FileStat
       : (
           await deps.notion.createTranscript(
             { title, recorded: prepared.recorded, type: TYPE_TRANSCRIPT, participants },
-            prepared.transcriptText
+            prepared.transcriptText,
+            prepared.transcriptHeaders
           )
         ).id;
   }

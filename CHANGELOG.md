@@ -3,7 +3,7 @@
 ## 1.2.21
 
 - Transcript pages give each speaker turn its own paragraph with a bold speaker line, so they are no longer one block of text. The words are unchanged. Pages already written stay as they are.
-- A long transcript now takes several Notion writes; if one fails, the half-written page is moved to Notion's trash and the next run writes it again.
+- A transcript too large for one formatted Notion write is written unformatted, as before, so a page is never left half written because of the formatting.
 
 ## 1.2.20
 

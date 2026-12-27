@@ -35,7 +35,7 @@ export interface NotionStore {
   schema(): Promise<PlaudNotesSchema>;
   rowsAtMinute(minuteIso: string): Promise<NotionRow[]>;
   createSummary(row: NewRow, markdown: string): Promise<{ id: string; usedFallback: boolean }>;
-  createTranscript(row: NewRow, text: string): Promise<{ id: string }>;
+  createTranscript(row: NewRow, text: string, headers?: string[]): Promise<{ id: string }>;
   summariesEditedSince(sinceIso: string): Promise<NotionRow[]>;
   rowsRecordedSince(sinceIso: string): Promise<NotionRow[]>;
   updateRow(pageId: string, patch: { title?: string; participants?: string[] }): Promise<void>;
@@ -101,31 +101,42 @@ export function textToRichText(text: string): Array<Json> {
   return out;
 }
 
-const TURN_HEADER = /^.+ \d{2}:\d{2}:\d{2}$/;
+const NOTION_CREATE_BLOCKS = 100;
+const NOTION_CREATE_BYTES = 450_000;
 
-function turnRichText(turn: string[]): Json[] {
-  if (!TURN_HEADER.test(turn[0])) return textToRichText(turn.join("\n"));
-  const header = textToRichText(turn[0]).map((part) => ({ ...(part as object), annotations: { bold: true } }));
+function paragraphs(rich: Json[]): Json[] {
+  const blocks: Json[] = [];
+  for (let i = 0; i < rich.length; i += NOTION_RICH_TEXT_PER_BLOCK) {
+    blocks.push({
+      object: "block",
+      type: "paragraph",
+      paragraph: { rich_text: rich.slice(i, i + NOTION_RICH_TEXT_PER_BLOCK) }
+    });
+  }
+  return blocks;
+}
+
+function turnRichText(turn: string[], named: boolean, follows: boolean): Json[] {
+  const lead = follows ? "\n\n" : "";
+  if (!named) return textToRichText(lead + turn.join("\n"));
+  const header = textToRichText(lead + turn[0]).map((part) => ({ ...(part as object), annotations: { bold: true } }));
   return turn.length > 1 ? [...header, ...textToRichText(`\n${turn.slice(1).join("\n")}`)] : header;
 }
 
-export function transcriptBlocks(text: string): Json[] {
+export function transcriptBlocks(text: string, headers: string[] = []): Json[] {
+  const known = new Set(headers);
   const turns: string[][] = [];
   for (const line of text ? text.split("\n") : []) {
-    if (!turns.length || TURN_HEADER.test(line)) turns.push([line]);
+    if (!turns.length || known.has(line)) turns.push([line]);
     else turns[turns.length - 1].push(line);
   }
-  const blocks: Json[] = [];
-  for (const turn of turns) {
-    const rich = turnRichText(turn);
-    for (let i = 0; i < rich.length; i += NOTION_RICH_TEXT_PER_BLOCK) {
-      blocks.push({
-        object: "block",
-        type: "paragraph",
-        paragraph: { rich_text: rich.slice(i, i + NOTION_RICH_TEXT_PER_BLOCK) }
-      });
-    }
+  const readable: Json[] = [];
+  const perBlock = Math.ceil(turns.length / NOTION_CREATE_BLOCKS);
+  for (let i = 0; i < turns.length; i += perBlock) {
+    readable.push(...paragraphs(turns.slice(i, i + perBlock).flatMap((turn, n) => turnRichText(turn, known.has(turn[0]), n > 0))));
   }
+  const fits = readable.length <= NOTION_CREATE_BLOCKS && Buffer.byteLength(JSON.stringify(readable)) <= NOTION_CREATE_BYTES;
+  const blocks = fits ? readable : paragraphs(textToRichText(text));
   return blocks.length ? blocks : [{ object: "block", type: "paragraph", paragraph: { rich_text: [] } }];
 }
 
@@ -278,21 +289,16 @@ export class HttpNotionStore implements NotionStore {
     }
   }
 
-  async createTranscript(row: NewRow, text: string): Promise<{ id: string }> {
+  async createTranscript(row: NewRow, text: string, headers: string[] = []): Promise<{ id: string }> {
     const schema = await this.schema();
-    const blocks = transcriptBlocks(text);
+    const blocks = transcriptBlocks(text, headers);
     const page = await this.api("POST", "/pages", {
       parent: { type: "data_source_id", data_source_id: this.options.dataSourceId },
       properties: this.props(row, schema),
       children: blocks.slice(0, 100)
     });
-    try {
-      for (let i = 100; i < blocks.length; i += 100) {
-        await this.api("PATCH", `/blocks/${String(page.id)}/children`, { children: blocks.slice(i, i + 100) });
-      }
-    } catch (err) {
-      await this.api("PATCH", `/pages/${String(page.id)}`, { in_trash: true }).catch(() => undefined);
-      throw err;
+    for (let i = 100; i < blocks.length; i += 100) {
+      await this.api("PATCH", `/blocks/${String(page.id)}/children`, { children: blocks.slice(i, i + 100) });
     }
     return { id: String(page.id) };
   }
