@@ -2,6 +2,8 @@
 
 ## 1.2.21
 
+- Unexpected command-line errors redact credentials before printing to stderr. A single unquoted parameter after an unlisted Authorization scheme and an unquoted Digest parameter with spaces around the equals sign are now hidden in errors and logs.
+
 - While the Toolbox's `switch exclude` keeps `claude-sub` out for Plaud, a labeling call never signs in to the primary Claude account: it uses the published account folder or waits.
 - Transcript pages give each speaker turn its own paragraph with a bold speaker line, so they are no longer one block of text. The words are unchanged. Pages already written stay as they are.
 - A transcript too large for one formatted Notion write is written unformatted, as before, so a page is never left half written because of the formatting.

@@ -27,6 +27,7 @@ describe("bin entry", () => {
     fs.mkdirSync(path.join(dir, "dist"));
     fs.writeFileSync(path.join(dir, "package.json"), '{"type":"module"}');
     fs.writeFileSync(path.join(dir, "dist/cli.js"), 'export async function main() { process.stdout.write("ran"); return 7; }\n');
+    fs.writeFileSync(path.join(dir, "dist/redact.js"), 'export function safeErrorMessage() { throw new Error("Unexpected rejection"); }\n');
     fs.copyFileSync(path.resolve("bin/plaud-notes-to-notion.js"), path.join(dir, "bin/plaud-notes-to-notion.js"));
     fs.mkdirSync(path.join(dir, "links"));
     const link = path.join(dir, "links/plaud-notes-to-notion");

@@ -151,6 +151,13 @@ it("hides the parameters left behind after Bearer or an unlisted Authorization s
     ['Authorization: Hawk id = "syntheticid", mac = "syntheticmac"', 'Authorization: [REDACTED] [REDACTED], mac = "[REDACTED]"'],
     ['Authorization: Bearer token = "synthetic value"', 'Authorization: Bearer [REDACTED] = "[REDACTED]"'],
     ["authorization=Hawk id=syntheticid, mac=syntheticmac", "authorization=[REDACTED] [REDACTED], mac=[REDACTED]"],
+    ["Authorization: Example mac=syntheticvalue", "Authorization: [REDACTED] [REDACTED]"],
+    ["Authorization: Example.V2 mac=syntheticvalue", "Authorization: [REDACTED] [REDACTED]"],
+    ['Authorization: syntheticvalue Authorization=Digest realm="syntheticvalue"', 'Authorization: [REDACTED] Authorization=Digest realm="[REDACTED]"'],
+    ['Authorization: Basic YTo= status=401', 'Authorization: Basic [REDACTED] status=401'],
+    ["Authorization: syntheticvalue, status=401", "Authorization: [REDACTED] status=401"],
+    ["Authorization: Digest realm = syntheticvalue", "Authorization: Digest [REDACTED]"],
+    ["Authorization: Digest realm = syntheticvalue, nonce=syntheticnonce", "Authorization: Digest [REDACTED], nonce=[REDACTED]"],
     ['{"Authorization":"Bearer token=\\"synthetic value\\"","status":"x"}', '{"Authorization":"Bearer [REDACTED]","status":"x"}']
   ]) {
     expect(redactSecrets(input)).toBe(expected);
