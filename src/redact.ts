@@ -5,8 +5,9 @@ const AUTHORIZATION_PATTERN =
   /((?:authorization(?:\\*["'])?\s*[:=]\s*(?:\\*["'])?(?:(?:Bearer|Basic|Token|Api-?Key)\s+(?:[\w-]+\s*=\s*(?=\\*["'](?:\[REDACTED\]|[^"'\s,}\]\\]|\\+(?![\\"']))+\\*["']))?(?:\\*["'])?)?|\bToken\s+token\s*=\s*(?:\\*["'])?))((?:[^"'\s\\]|\\+(?![\\"']))+)/gi;
 
 const AUTHORIZATION_HEADER =
-  /authorization(?:\\*["'])?\s*[:=]\s*(\\*["'])?(?:(?:Bearer|Basic|Token|Api-?Key|Digest|OAuth|Signature|AWS4-HMAC-SHA256)\s+)?|\bToken\s+(?=token\s*=)/gi;
+  /authorization(?:\\*["'])?\s*[:=]\s*(\\*["'])?(?:(?:Bearer|Basic|Token|Api-?Key|Digest|OAuth|Signature|AWS4-HMAC-SHA256|[\w-]+(?=[ \t]+[\w*-]+[ \t]*=))\s+)?|\bToken\s+(?=token\s*=)/gi;
 const NAME_BEFORE_QUOTE = /[\w*-]+\s*=\s*(?=\\*["'])/y;
+const SPACED_PARAMETER = /[\w*-]+(?:[ \t]+=[ \t]*|=[ \t]+)/y;
 const OPENING_QUOTE = /\\*["']/y;
 const NEXT_PARAMETER = /\s*,\s*[\w*-]+\s*=\s*/y;
 const BARE_VALUE = /(?:[^"'\s\\,]|,(?!\s*[\w*-]+\s*=)|\\+(?![\\"']))+/y;
@@ -82,9 +83,11 @@ function credentialHider(text: string) {
       hide(keepName ? from : at, keepName ? valueEnd : after);
       return { end: after, isParameter: name !== "" };
     }
-    const bare = matchAt(BARE_VALUE, text, at);
-    hide(at, at + bare.length);
-    return { end: at + bare.length, isParameter: /^[\w*-]+=(?!=)/.test(bare) };
+    const spacedParameter = matchAt(SPACED_PARAMETER, text, at);
+    const bare = matchAt(BARE_VALUE, text, at + spacedParameter.length);
+    const end = at + spacedParameter.length + bare.length;
+    hide(at, end);
+    return { end, isParameter: Boolean(spacedParameter) || /^[\w*-]+=(?!=)/.test(bare) };
   };
   const hideCredential = (at: number, listFollows = false): number => {
     const first = hideValue(at);
