@@ -5,7 +5,7 @@ const AUTHORIZATION_PATTERN =
   /((?:authorization(?:\\*["'])?\s*[:=]\s*(?:\\*["'])?(?:(?:Bearer|Basic|Token|Api-?Key)\s+(?:[\w-]+\s*=\s*(?=\\*["'](?:\[REDACTED\]|[^"'\s,}\]\\]|\\+(?![\\"']))+\\*["']))?(?:\\*["'])?)?|\bToken\s+token\s*=\s*(?:\\*["'])?))((?:[^"'\s\\]|\\+(?![\\"']))+)/gi;
 
 const AUTHORIZATION_HEADER =
-  /authorization(?:\\*["'])?\s*[:=]\s*(\\*["'])?(?:(?:Bearer|Basic|Token|Api-?Key|Digest|OAuth|Signature|AWS4-HMAC-SHA256|[\w-]+(?=[ \t]+[\w*-]+[ \t]*=))\s+)?|\bToken\s+(?=token\s*=)/gi;
+  /authorization(?:\\*["'])?\s*[:=]\s*(\\*["'])?(?:(?:Bearer|Basic|Token|Api-?Key|(?<parameterScheme>Digest|OAuth|Signature|AWS4-HMAC-SHA256|[\w.-]+(?=[ \t]+(?!authorization[ \t]*=)[\w*-]+[ \t]*=)))\s+)?|\bToken\s+(?=token\s*=)/gi;
 const NAME_BEFORE_QUOTE = /[\w*-]+\s*=\s*(?=\\*["'])/y;
 const SPACED_PARAMETER = /[\w*-]+(?:[ \t]+=[ \t]*|=[ \t]+)/y;
 const OPENING_QUOTE = /\\*["']/y;
@@ -73,7 +73,7 @@ function credentialHider(text: string) {
   const hide = (from: number, to: number) => {
     if (to > from) hidden.push([from, to]);
   };
-  const hideValue = (at: number): { end: number; isParameter: boolean } => {
+  const hideValue = (at: number, startsWithParameters = false): { end: number; isParameter: boolean } => {
     const name = matchAt(NAME_BEFORE_QUOTE, text, at);
     const quote = matchAt(OPENING_QUOTE, text, at + name.length);
     if (quote) {
@@ -83,16 +83,16 @@ function credentialHider(text: string) {
       hide(keepName ? from : at, keepName ? valueEnd : after);
       return { end: after, isParameter: name !== "" };
     }
-    const spacedParameter = matchAt(SPACED_PARAMETER, text, at);
+    const spacedParameter = startsWithParameters ? matchAt(SPACED_PARAMETER, text, at) : "";
     const bare = matchAt(BARE_VALUE, text, at + spacedParameter.length);
     const end = at + spacedParameter.length + bare.length;
     hide(at, end);
     return { end, isParameter: Boolean(spacedParameter) || /^[\w*-]+=(?!=)/.test(bare) };
   };
-  const hideCredential = (at: number, listFollows = false): number => {
-    const first = hideValue(at);
+  const hideCredential = (at: number, options: { startsWithParameters?: boolean; listFollows?: boolean } = {}): number => {
+    const first = hideValue(at, options.startsWithParameters);
     let end = first.end;
-    while (first.isParameter || listFollows) {
+    while (first.isParameter || options.listFollows) {
       const next = matchAt(NEXT_PARAMETER, text, end);
       if (!next) break;
       end = hideValue(end + next.length).end;
@@ -118,7 +118,7 @@ function redactAuthorization(text: string): string {
   AUTHORIZATION_HEADER.lastIndex = 0;
   for (let header = AUTHORIZATION_HEADER.exec(text); header; header = AUTHORIZATION_HEADER.exec(text)) {
     const at = header.index + header[0].length;
-    AUTHORIZATION_HEADER.lastIndex = header[1] ? hideQuotedHeader(at, header[1]) : hideCredential(at);
+    AUTHORIZATION_HEADER.lastIndex = header[1] ? hideQuotedHeader(at, header[1]) : hideCredential(at, { startsWithParameters: Boolean(header.groups?.parameterScheme) });
   }
   return redacted();
 }
@@ -129,7 +129,7 @@ function redactLeftoverParameters(original: string, redactedOnce: string): strin
   for (const found of redactedOnce.matchAll(PARAMETERS_AFTER_SCHEME)) {
     const at = found.index + found[0].length;
     if (found[1] && !eatenQuotes.has(matchAt(OPENING_QUOTE, redactedOnce, at))) continue;
-    hideCredential(at, Boolean(found[1]));
+    hideCredential(at, { listFollows: Boolean(found[1]) });
   }
   return redacted();
 }
